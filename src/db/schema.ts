@@ -220,6 +220,9 @@ export const activityLogs = pgTable("activity_logs", {
   actorName: text("actor_name").notNull(),
   action: text("action").notNull(),
   details: text("details").notNull().default(""),
+  // Set server-side from the authenticated caller (agent auth v2 §5.3)
+  actorUserId: text("actor_user_id"),
+  grantId: text("grant_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

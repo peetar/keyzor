@@ -3,8 +3,8 @@ import { resolveCaller } from "@/lib/api/auth-helper";
 import {
   getFeatureDocumentById,
   getProjectByEncryptedShareToken,
-  getProjectPermission,
 } from "@/lib/services/lifecycle-service";
+import { authorizeProjectRequest } from "@/lib/api/project-access";
 
 export async function GET(
   req: Request,
@@ -35,7 +35,7 @@ export async function GET(
     }
 
     if (!authorized) {
-      const caller = await resolveCaller(req);
+      const caller = await resolveCaller(req, { agentTokens: true });
       if (!caller) {
         return NextResponse.json(
           {
@@ -47,13 +47,8 @@ export async function GET(
         );
       }
 
-      const perm = await getProjectPermission(doc.projectId, caller.userId);
-      if (!perm.hasAccess) {
-        return NextResponse.json(
-          { ok: false, error: "Access denied to the project containing this document." },
-          { status: 403 }
-        );
-      }
+      const access = await authorizeProjectRequest(caller, doc.projectId, "docs:read");
+      if (access.response) return access.response;
     }
 
     const format = url.searchParams.get("format");

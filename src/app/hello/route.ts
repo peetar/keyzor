@@ -3,14 +3,14 @@ import {
   listProjects,
   authenticateAgentRequest,
 } from "@/lib/services/lifecycle-service";
-import {
-  generateKeyzorSkillMarkdown,
-  generateSetupInstructionsMarkdown,
-} from "@/lib/api/instructional-envelope";
+import { generateKeyzorSkillMarkdown } from "@/lib/api/instructional-envelope";
 import {
   buildSkillFetchCommand,
   KEYZOR_SKILL_VERSION,
+  LEGACY_KEY_SKILL_VERSION,
 } from "@/lib/api/skill-version";
+import { generateMcpSkillMarkdown } from "@/lib/mcp/skill";
+import { buildAgentSetupSnippets, getMcpUrl } from "@/lib/mcp/setup";
 
 function getBaseUrl(req: Request): string {
   const url = new URL(req.url);
@@ -61,7 +61,9 @@ export async function GET(req: Request) {
   }
 
   const authHeader = req.headers.get("authorization") || "";
-  const apiKey = authHeader.replace(/^Bearer\s+/i, "").trim();
+  const bearer = authHeader.replace(/^Bearer\s+/i, "").trim();
+  // OAuth agent tokens get the public skill; only legacy kz_live_ keys get the key-based one.
+  const apiKey = bearer.startsWith("kzat_") ? "" : bearer;
 
   const isBrowserHtmlRequest =
     format === "html" ||
@@ -74,27 +76,23 @@ export async function GET(req: Request) {
       !userAgent.includes("claude") &&
       !userAgent.includes("antigravity"));
 
-  // If no API key was provided in the query params, return helpful setup instructions
+  // No legacy key: serve the public, secret-free MCP skill (v3).
   if (!apiKey) {
-    const setupMarkdown = generateSetupInstructionsMarkdown(baseUrl);
+    const setupMarkdown = generateMcpSkillMarkdown(baseUrl);
 
     if (format === "json" || accept === "application/json") {
       return NextResponse.json(
         {
           protocol: "KEYZOR-Instructional-API/1.0",
-          status: "setup_required",
+          status: "connect_via_mcp",
+          skill_version: KEYZOR_SKILL_VERSION,
           message:
-            "Welcome to KEYZOR! To connect your AI coding agent, log in, create a project, and query with a valid API key.",
-          instructions: {
-            step_1: `Log in at ${baseUrl}/login`,
-            step_2:
-              "Create a new project on your dashboard (if you don't have one yet)",
-            step_3:
-              "Click 'Agent Skill (/hello)' in the navigation bar to generate your secure random API key",
-            step_4: `Query GET ${baseUrl}/hello?format=skill with the header "Authorization: Bearer <YOUR_API_KEY>" to install your personalized agent skill`,
-          },
+            "Connect your AI coding agent to the KEYZOR MCP server. The user approves it in their browser; there is no API key to copy.",
+          mcp_url: getMcpUrl(baseUrl),
+          setup: buildAgentSetupSnippets(baseUrl),
           dashboard_url: baseUrl,
           login_url: `${baseUrl}/login`,
+          skill_markdown: setupMarkdown,
           setup_markdown: setupMarkdown,
         },
         {
@@ -133,13 +131,13 @@ export async function GET(req: Request) {
       </div>
       <div>
         <h1 class="text-xl font-bold text-slate-900">KEYZOR Agent Protocol</h1>
-        <p class="text-xs text-slate-500 font-mono">GET /hello • Setup Required</p>
+        <p class="text-xs text-slate-500 font-mono">GET /hello • Connect an agent</p>
       </div>
     </div>
 
     <div class="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs leading-relaxed space-y-1">
-      <div class="font-bold">No API Key Provided</div>
-      <p>To connect your AI coding agent (Antigravity, Cursor, Claude Code), follow the 3 quick steps below to generate your personalized key.</p>
+      <div class="font-bold">No API keys needed</div>
+      <p>Agents connect through the KEYZOR MCP server and you approve them in your browser. Pick the projects they may update, and revoke them any time.</p>
     </div>
 
     <ol class="space-y-4 text-xs text-slate-700">
@@ -158,14 +156,14 @@ export async function GET(req: Request) {
       <li class="flex items-start gap-3">
         <span class="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 font-bold flex items-center justify-center shrink-0">3</span>
         <div>
-          <strong class="text-slate-900">Generate Agent Key &amp; Query:</strong> Click &ldquo;Agent Skill (/hello)&rdquo; on the top navigation bar to generate your secure random key, then query with your key in the Authorization header.
+          <strong class="text-slate-900">Connect your agent:</strong> Click the <em>Agents</em> button on a project and copy the setup command for Claude Code, Gemini CLI, or Cursor. For Claude Code: <code class="font-mono bg-slate-100 px-1 rounded">claude mcp add --transport http keyzor ${getMcpUrl(baseUrl)}</code>
         </div>
       </li>
     </ol>
 
     <div class="pt-4 border-t border-slate-200 flex items-center justify-between">
       <a href="/" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs transition">
-        Go to Dashboard &amp; Generate Key
+        Go to Dashboard
       </a>
       <a href="/login" class="text-xs text-slate-500 hover:text-slate-800 font-medium">
         Sign In →
@@ -187,7 +185,7 @@ export async function GET(req: Request) {
   // Key was provided: validate key and fetch only the authenticated user's projects
   // Fetching the skill here means the agent is about to install the current version.
   const agentAuth = await authenticateAgentRequest("Bearer " + apiKey, {
-    skillVersion: KEYZOR_SKILL_VERSION,
+    skillVersion: LEGACY_KEY_SKILL_VERSION,
   });
   if (!agentAuth.valid || !agentAuth.userId) {
     if (format === "json" || accept === "application/json") {

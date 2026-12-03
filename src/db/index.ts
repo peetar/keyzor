@@ -290,6 +290,14 @@ export async function ensureDatabaseReady(): Promise<void> {
       )
     `);
 
+    // Agent attribution on the audit trail (spec §5.3)
+    await activeDb.execute(sql`
+      ALTER TABLE activity_logs ADD COLUMN IF NOT EXISTS actor_user_id TEXT REFERENCES users(id) ON DELETE SET NULL;
+    `);
+    await activeDb.execute(sql`
+      ALTER TABLE activity_logs ADD COLUMN IF NOT EXISTS grant_id TEXT REFERENCES agent_grants(id) ON DELETE SET NULL;
+    `);
+
     await activeDb.execute(sql`
       CREATE TABLE IF NOT EXISTS agent_grant_projects (
         grant_id TEXT NOT NULL REFERENCES agent_grants(id) ON DELETE CASCADE,

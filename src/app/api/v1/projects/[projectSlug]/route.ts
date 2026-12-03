@@ -8,6 +8,7 @@ import {
 } from "@/lib/services/lifecycle-service";
 import { respondInstructional } from "@/lib/api/instructional-envelope";
 import { resolveCaller } from "@/lib/api/auth-helper";
+import { authorizeProjectRequest, toAgentProjectView } from "@/lib/api/project-access";
 
 function getBaseUrl(req: Request): string {
   const url = new URL(req.url);
@@ -20,7 +21,7 @@ export async function GET(
   req: Request,
   context: { params: Promise<{ projectSlug: string }> }
 ) {
-  const caller = await resolveCaller(req);
+  const caller = await resolveCaller(req, { agentTokens: true });
   if (!caller) {
     return NextResponse.json(
       { ok: false, error: "Authentication required. Please sign in or provide a valid Bearer API key." },
@@ -29,7 +30,9 @@ export async function GET(
   }
 
   const { projectSlug } = await context.params;
-  const project = await getProjectByIdOrSlug(projectSlug, caller.userId);
+  const access = await authorizeProjectRequest(caller, projectSlug, "projects:read");
+  if (access.response) return access.response;
+  const project = await getProjectByIdOrSlug(access.project.id, caller.userId);
 
   if (!project) {
     return NextResponse.json(
@@ -41,7 +44,7 @@ export async function GET(
   const baseUrl = getBaseUrl(req);
   return respondInstructional(
     req,
-    { project },
+    { project: caller.authType === "agent_token" ? toAgentProjectView({ ...project }) : project },
     {
       protocol: "KEYZOR-Instructional-API/1.0",
       headline: `Project '${project.name}' has ${project.features.length} feature(s).`,

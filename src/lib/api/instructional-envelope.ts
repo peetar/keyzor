@@ -3,7 +3,7 @@ import { EnrichedFeature, EnrichedProject } from "@/lib/services/lifecycle-servi
 import {
   buildSkillUpdateNotice,
   getRequestBaseUrl,
-  KEYZOR_SKILL_VERSION,
+  LEGACY_KEY_SKILL_VERSION,
   SKILL_VERSION_HEADER,
   SkillUpdateNotice,
 } from "@/lib/api/skill-version";
@@ -195,7 +195,7 @@ ${linksMd}
 \`\`\`bash
 curl -X PATCH "${guidance.next_recommended_api_calls[0]?.endpoint}" \\
   -H "Authorization: Bearer <YOUR_KEYZOR_API_KEY>" \\
-  -H "${SKILL_VERSION_HEADER}: ${KEYZOR_SKILL_VERSION}" \\
+  -H "${SKILL_VERSION_HEADER}: ${LEGACY_KEY_SKILL_VERSION}" \\
   -H "Content-Type: application/json" \\
   -d '${JSON.stringify(guidance.next_recommended_api_calls[0]?.example_body, null, 2)}'
 \`\`\`
@@ -231,9 +231,10 @@ export function respondInstructional(
   ) {
     const markdown = skillUpdate
       ? [
-          `> **KEYZOR skill update required:** ${skillUpdate.instructions}`,
+          `> **KEYZOR: please switch to the new sign-in.** ${skillUpdate.instructions}`,
           ">",
-          "> " + "`" + skillUpdate.fetch_command + "`",
+          "> connect_command: " + "`" + skillUpdate.connect_command + "`",
+          "> fetch_command (after connecting): " + "`" + skillUpdate.fetch_command + "`",
           "",
           markdownAlternative,
         ].join("\n")
@@ -254,43 +255,8 @@ export function respondInstructional(
   );
 }
 
-export function generateKeyzorSkillMarkdown(
-  baseUrl: string,
-  projects: EnrichedProject[],
-  _unusedApiKeyHint?: string
-): string {
-  const projectListMd =
-    projects.length > 0
-      ? projects
-          .map(
-            (p) =>
-              `- **${p.name}** (slug: \`${p.slug}\`, id: \`${p.id}\`) — ${p.features.length} features tracked`
-          )
-          .join("\n")
-      : "- No projects created yet. Create one via `POST /api/v1/projects`.";
-
-  return `---
-name: keyzor-project-tracker
-description: Proactively track feature flowcharts, Gantt timelines, stage handoffs (design.md, PRs, prototypes, staging deploys), and the 4 Core Status Questions in KEYZOR. Activate whenever brainstorming new features, finishing architecture docs (design.md), handing work to dev teams, demoing prototypes, opening PRs, or deploying to test/prod.
-keyzor_skill_version: ${KEYZOR_SKILL_VERSION}
----
-
-# KEYZOR — AI Agent Skill & Instructional API Guide
-
-Welcome, Coding Agent! You have connected to **KEYZOR** (\`${baseUrl}\`), an AI-native project & feature flowchart tracker built for software architects and agentic developers.
-
-## 1. How to Install This Skill Locally (GitGuardian / Secret-Safe)
-1. **Store Your API Key in \`.env.local\` (NEVER inside \`SKILL.md\` or tracked files)**:
-   - Add \`KEYZOR_API_KEY=<YOUR_KEYZOR_API_KEY>\` to your local \`.env.local\` file and ensure \`.env.local\` is listed in \`.gitignore\`.
-   - **Never** hardcode a live \`kz_live_...\` bearer token inside \`SKILL.md\` or commit it to git.
-2. **Save This Skill File**:
-   - **Antigravity / Gemini**: \`.agent/skills/keyzor/SKILL.md\`
-   - **Claude Code**: \`.claude/skills/keyzor/SKILL.md\`
-   - **Cursor**: \`.cursor/rules/keyzor.mdc\`
-
----
-
-## 2. Core Philosophy: The 4 Questions & Proactive Milestone Prompts
+/** The 4 Core Questions and the 5 proactive triggers. Shared by the legacy skill, the MCP skill, and the MCP server instructions. */
+export const KEYZOR_BEHAVIOR_RULES_MD = `## Core Philosophy: The 4 Questions & Proactive Milestone Prompts
 
 KEYZOR is intentionally **not** a bloated ticket tracker. It exists to answer **4 Core Questions** for every feature at a glance:
 1. **Where is this feature?** (Current stage in the Flowchart / Gantt timeline)
@@ -330,7 +296,45 @@ Follow these 5 specific operational triggers:
    - **Action**: Ask:
      > *"Would you like me to update the 'Prototype Demo' stage in KEYZOR and attach the preview link?"*
 
+`;
+
+export function generateKeyzorSkillMarkdown(
+  baseUrl: string,
+  projects: EnrichedProject[],
+  _unusedApiKeyHint?: string
+): string {
+  const projectListMd =
+    projects.length > 0
+      ? projects
+          .map(
+            (p) =>
+              `- **${p.name}** (slug: \`${p.slug}\`, id: \`${p.id}\`) — ${p.features.length} features tracked`
+          )
+          .join("\n")
+      : "- No projects created yet. Create one via `POST /api/v1/projects`.";
+
+  return `---
+name: keyzor-project-tracker
+description: Proactively track feature flowcharts, Gantt timelines, stage handoffs (design.md, PRs, prototypes, staging deploys), and the 4 Core Status Questions in KEYZOR. Activate whenever brainstorming new features, finishing architecture docs (design.md), handing work to dev teams, demoing prototypes, opening PRs, or deploying to test/prod.
+keyzor_skill_version: ${LEGACY_KEY_SKILL_VERSION}
 ---
+
+# KEYZOR — AI Agent Skill & Instructional API Guide
+
+Welcome, Coding Agent! You have connected to **KEYZOR** (\`${baseUrl}\`), an AI-native project & feature flowchart tracker built for software architects and agentic developers.
+
+## 1. How to Install This Skill Locally (GitGuardian / Secret-Safe)
+1. **Store Your API Key in \`.env.local\` (NEVER inside \`SKILL.md\` or tracked files)**:
+   - Add \`KEYZOR_API_KEY=<YOUR_KEYZOR_API_KEY>\` to your local \`.env.local\` file and ensure \`.env.local\` is listed in \`.gitignore\`.
+   - **Never** hardcode a live \`kz_live_...\` bearer token inside \`SKILL.md\` or commit it to git.
+2. **Save This Skill File**:
+   - **Antigravity / Gemini**: \`.agent/skills/keyzor/SKILL.md\`
+   - **Claude Code**: \`.claude/skills/keyzor/SKILL.md\`
+   - **Cursor**: \`.cursor/rules/keyzor.mdc\`
+
+---
+
+${KEYZOR_BEHAVIOR_RULES_MD.replace(/^## /, "## 2. ")}---
 
 ## 3. Authentication & Multi-Project Workspace Resolution
 
@@ -339,12 +343,12 @@ Your KEYZOR API Key is **user-scoped**: it authenticates your user account and g
 Read \`KEYZOR_API_KEY\` from your gitignored \`.env.local\` file and pass it in the \`Authorization\` header on all requests. Never put the key in a URL. Also send the skill version header on every request:
 \`\`\`http
 Authorization: Bearer $KEYZOR_API_KEY
-${SKILL_VERSION_HEADER}: ${KEYZOR_SKILL_VERSION}
+${SKILL_VERSION_HEADER}: ${LEGACY_KEY_SKILL_VERSION}
 Content-Type: application/json
 \`\`\`
 
 ### Keeping This Skill Up to Date
-This is KEYZOR skill version ${KEYZOR_SKILL_VERSION}. If any response contains \`agent_guidance.skill_update\`, your skill is out of date: run its \`fetch_command\`, overwrite this SKILL.md with the response, and tell the user you updated their KEYZOR skill. The request that returned the notice was still processed normally.
+This is KEYZOR skill version ${LEGACY_KEY_SKILL_VERSION}. If any response contains \`agent_guidance.skill_update\`, your skill is out of date: run its \`fetch_command\`, overwrite this SKILL.md with the response, and tell the user you updated their KEYZOR skill. The request that returned the notice was still processed normally.
 
 ### Multi-Project Workspace Resolution (CRITICAL)
 Because a single user API key can access multiple projects across different codebases, you **MUST** ensure you are reading and updating the project that matches the user's current workspace:
@@ -369,14 +373,14 @@ Every endpoint returns an \`agent_guidance\` envelope telling you the current st
 \`\`\`bash
 curl -s "${baseUrl}/api/v1/projects" \\
   -H "Authorization: Bearer $KEYZOR_API_KEY" \\
-  -H "${SKILL_VERSION_HEADER}: ${KEYZOR_SKILL_VERSION}"
+  -H "${SKILL_VERSION_HEADER}: ${LEGACY_KEY_SKILL_VERSION}"
 \`\`\`
 
 ### B. Inspect a Specific Project's Features & Stages
 \`\`\`bash
 curl -s "${baseUrl}/api/v1/projects/<projectSlug>" \\
   -H "Authorization: Bearer $KEYZOR_API_KEY" \\
-  -H "${SKILL_VERSION_HEADER}: ${KEYZOR_SKILL_VERSION}"
+  -H "${SKILL_VERSION_HEADER}: ${LEGACY_KEY_SKILL_VERSION}"
 \`\`\`
 
 ### C. Create a New Feature Flowchart (or Batch-Create Multiple Features)
@@ -386,7 +390,7 @@ You can also pass optional \`stageName\`, \`status\` (e.g. \`"completed"\`), \`n
 \`\`\`bash
 curl -X POST "${baseUrl}/api/v1/projects/<projectSlug>/features" \\
   -H "Authorization: Bearer $KEYZOR_API_KEY" \\
-  -H "${SKILL_VERSION_HEADER}: ${KEYZOR_SKILL_VERSION}" \\
+  -H "${SKILL_VERSION_HEADER}: ${LEGACY_KEY_SKILL_VERSION}" \\
   -H "Content-Type: application/json" \\
   -d '{
     "title": "Customer Usage Export API",
@@ -412,7 +416,7 @@ To seed a roadmap or create multiple features in a single HTTP request:
 \`\`\`bash
 curl -X POST "${baseUrl}/api/v1/projects/<projectSlug>/features/batch" \\
   -H "Authorization: Bearer $KEYZOR_API_KEY" \\
-  -H "${SKILL_VERSION_HEADER}: ${KEYZOR_SKILL_VERSION}" \\
+  -H "${SKILL_VERSION_HEADER}: ${LEGACY_KEY_SKILL_VERSION}" \\
   -H "Content-Type: application/json" \\
   -d '{
     "features": [
@@ -445,7 +449,7 @@ Use \`PATCH /api/v1/features/<featureIdOrSlug>/status\` (or alias \`PATCH /api/v
 \`\`\`bash
 curl -X PATCH "${baseUrl}/api/v1/features/<featureSlug>/status" \\
   -H "Authorization: Bearer $KEYZOR_API_KEY" \\
-  -H "${SKILL_VERSION_HEADER}: ${KEYZOR_SKILL_VERSION}" \\
+  -H "${SKILL_VERSION_HEADER}: ${LEGACY_KEY_SKILL_VERSION}" \\
   -H "Content-Type: application/json" \\
   -d '{
     "action": "advance",
@@ -487,7 +491,7 @@ To advance a feature to the final stage and mark it 100% complete:
 \`\`\`bash
 curl -X PATCH "${baseUrl}/api/v1/features/<featureSlug>/status" \\
   -H "Authorization: Bearer $KEYZOR_API_KEY" \\
-  -H "${SKILL_VERSION_HEADER}: ${KEYZOR_SKILL_VERSION}" \\
+  -H "${SKILL_VERSION_HEADER}: ${LEGACY_KEY_SKILL_VERSION}" \\
   -H "Content-Type: application/json" \\
   -d '{
     "stageName": "Live in Production",
@@ -532,7 +536,7 @@ function keyzorRequest(method, path, body, apiKey = getKeyzorApiKey()) {
       method,
       headers: {
         'Authorization': \`Bearer \${apiKey}\`,
-        '${SKILL_VERSION_HEADER}': '${KEYZOR_SKILL_VERSION}',
+        '${SKILL_VERSION_HEADER}': '${LEGACY_KEY_SKILL_VERSION}',
         'Content-Type': 'application/json',
         'Content-Length': Buffer.byteLength(payload)
       }
@@ -547,36 +551,5 @@ function keyzorRequest(method, path, body, apiKey = getKeyzorApiKey()) {
   });
 }
 \`\`\`
-`;
-}
-
-export function generateSetupInstructionsMarkdown(baseUrl: string): string {
-  return `---
-name: keyzor-setup
-description: Instructions to connect an AI coding agent to KEYZOR when no API key is provided.
----
-
-# KEYZOR — Agent Setup Instructions
-
-> **Notice**: No API key was provided with this request.
-
-To connect your AI coding agent (Antigravity, Cursor, Claude Code) to KEYZOR and start tracking feature flowcharts:
-
-1. **Log in**:
-   Open [${baseUrl}](${baseUrl}) in your browser and sign in.
-
-2. **Create a project**:
-   If you don't have a project yet, create your first project on the dashboard.
-
-3. **Generate an Agent API Key**:
-   Click the **"Agent Skill (/hello)"** button in the top navigation bar and click **"Generate New Key"**. Your secret key will be generated securely (e.g. \`kz_live_...\`).
-
-4. **Query with your valid key**:
-   Instruct your agent:
-   \`\`\`bash
-   Save KEYZOR_API_KEY=<YOUR_AGENT_KEY> in your gitignored .env.local, then fetch ${baseUrl}/hello?format=skill with the header "Authorization: Bearer $KEYZOR_API_KEY" and save the returned instructions as your KEYZOR skill (SKILL.md).
-   \`\`\`
-
-Once installed with your unique key, your agent will proactively track your feature flowcharts, design.md handoffs, prototype demos, and PRs!
 `;
 }

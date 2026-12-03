@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import {
   getProjectByIdOrSlug,
-  getProjectPermission,
   createFeatureWithFlow,
 } from "@/lib/services/lifecycle-service";
+import { authorizeProjectRequest } from "@/lib/api/project-access";
 import {
   buildFeatureGuidance,
   formatFeatureMarkdownForAgent,
@@ -22,7 +22,7 @@ export async function GET(
   req: Request,
   context: { params: Promise<{ projectSlug: string }> }
 ) {
-  const caller = await resolveCaller(req);
+  const caller = await resolveCaller(req, { agentTokens: true });
   if (!caller) {
     return NextResponse.json(
       { ok: false, error: "Authentication required. Please sign in or provide a valid Bearer API key." },
@@ -31,21 +31,10 @@ export async function GET(
   }
 
   const { projectSlug } = await context.params;
-  const perm = await getProjectPermission(projectSlug, caller.userId);
-  if (!perm.project) {
-    return NextResponse.json(
-      { ok: false, error: `Project '${projectSlug}' not found.` },
-      { status: 404 }
-    );
-  }
-  if (!perm.hasAccess) {
-    return NextResponse.json(
-      { ok: false, error: `Access denied to project '${projectSlug}'.` },
-      { status: 403 }
-    );
-  }
+  const access = await authorizeProjectRequest(caller, projectSlug, "features:read");
+  if (access.response) return access.response;
 
-  const project = await getProjectByIdOrSlug(projectSlug, caller.userId);
+  const project = await getProjectByIdOrSlug(access.project.id, caller.userId);
   if (!project) {
     return NextResponse.json(
       { ok: false, error: `Project '${projectSlug}' not found.` },
@@ -97,7 +86,7 @@ export async function POST(
   context: { params: Promise<{ projectSlug: string }> }
 ) {
   try {
-    const caller = await resolveCaller(req);
+    const caller = await resolveCaller(req, { agentTokens: true });
     if (!caller) {
       return NextResponse.json(
         { ok: false, error: "Authentication required. Please sign in or provide a valid Bearer API key." },
@@ -106,19 +95,8 @@ export async function POST(
     }
 
     const { projectSlug } = await context.params;
-    const perm = await getProjectPermission(projectSlug, caller.userId);
-    if (!perm.project) {
-      return NextResponse.json(
-        { ok: false, error: `Project '${projectSlug}' not found.` },
-        { status: 404 }
-      );
-    }
-    if (!perm.hasAccess) {
-      return NextResponse.json(
-        { ok: false, error: `Access denied to project '${projectSlug}'.` },
-        { status: 403 }
-      );
-    }
+    const access = await authorizeProjectRequest(caller, projectSlug, "features:write");
+    if (access.response) return access.response;
 
     const body = await req.json();
 
@@ -141,7 +119,7 @@ export async function POST(
           );
         }
         const created = await createFeatureWithFlow({
-          projectIdOrSlug: projectSlug,
+          projectIdOrSlug: access.project.id,
           title: item.title,
           slug: item.slug,
           summary: item.summary,
@@ -206,7 +184,7 @@ export async function POST(
     }
 
     const feature = await createFeatureWithFlow({
-      projectIdOrSlug: projectSlug,
+      projectIdOrSlug: access.project.id,
       title: body.title,
       slug: body.slug,
       summary: body.summary,

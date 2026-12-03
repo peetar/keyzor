@@ -9,10 +9,16 @@
  * The notice text is fixed: it is built only from constants and the server's own
  * base URL, never from anything else in the request.
  *
- * Bump KEYZOR_SKILL_VERSION whenever agents must change how they talk to KEYZOR
- * (e.g. to 3 when the MCP server ships, with a notice pointing at the MCP setup).
+ * Bump KEYZOR_SKILL_VERSION whenever agents must change how they talk to KEYZOR.
+ *
+ * v3 (agent auth v2, Phase 2): agents connect through the MCP server with a
+ * browser sign-in. Legacy API-key skills stay at v2 and keep working, but every
+ * key request now carries a notice asking the agent to have the user connect
+ * through MCP.
  */
-export const KEYZOR_SKILL_VERSION = 2;
+export const KEYZOR_SKILL_VERSION = 3;
+/** Version written into the legacy API-key skill. Always below KEYZOR_SKILL_VERSION so key agents see the migration notice. */
+export const LEGACY_KEY_SKILL_VERSION = 2;
 export const SKILL_VERSION_HEADER = "X-Keyzor-Skill-Version";
 
 export interface SkillUpdateNotice {
@@ -20,6 +26,9 @@ export interface SkillUpdateNotice {
   current_version: number;
   your_version: number | null;
   instructions: string;
+  /** Command to show the user: connects their agent through MCP (no secret). */
+  connect_command: string;
+  /** Fetches the current, secret-free skill. Run it only after MCP tools are available. */
   fetch_command: string;
 }
 
@@ -35,8 +44,18 @@ export function isBearerRequest(req: Request): boolean {
   return /^Bearer\s+\S+/i.test(req.headers.get("authorization") || "");
 }
 
+/** Fetches the legacy API-key skill (key in the header, never the URL). */
 export function buildSkillFetchCommand(baseUrl: string): string {
-  return `curl -H "Authorization: Bearer $KEYZOR_API_KEY" -H "${SKILL_VERSION_HEADER}: ${KEYZOR_SKILL_VERSION}" "${baseUrl}/hello?format=skill"`;
+  return `curl -H "Authorization: Bearer $KEYZOR_API_KEY" -H "${SKILL_VERSION_HEADER}: ${LEGACY_KEY_SKILL_VERSION}" "${baseUrl}/hello?format=skill"`;
+}
+
+/** Fetches the current MCP-based skill. Public: no key involved. */
+export function buildPublicSkillFetchCommand(baseUrl: string): string {
+  return `curl -s "${baseUrl}/hello?format=skill"`;
+}
+
+export function buildMcpConnectCommand(baseUrl: string): string {
+  return `claude mcp add --transport http keyzor ${baseUrl}/mcp`;
 }
 
 /**
@@ -56,12 +75,13 @@ export function buildSkillUpdateNotice(
     current_version: KEYZOR_SKILL_VERSION,
     your_version: reported,
     instructions:
-      `Your KEYZOR skill file is out of date (current version: ${KEYZOR_SKILL_VERSION}). ` +
-      "Fetch the current skill with the command in `fetch_command` (the API key stays in the Authorization header, never in the URL), " +
-      "overwrite your existing KEYZOR SKILL.md with the response, and then tell the user: " +
-      `"I updated your KEYZOR skill to version ${KEYZOR_SKILL_VERSION}." ` +
-      "Your current request was still processed normally.",
-    fetch_command: buildSkillFetchCommand(baseUrl),
+      "KEYZOR now connects agents with a browser sign-in instead of API keys. Your current request was processed normally and your API key keeps working for now. " +
+      "Once per session at most, tell the user: \"KEYZOR has a more secure way to connect me: no API key to store, limited to the projects you pick, and revocable any time. " +
+      "To switch, run the command below (Gemini CLI and Cursor setup is under the Agents button in KEYZOR) and approve it in your browser.\" Show them `connect_command`. " +
+      "After the user has connected and the KEYZOR MCP tools are available to you (try the whoami tool), replace your KEYZOR SKILL.md with the output of `fetch_command` (no API key needed), " +
+      "stop using KEYZOR_API_KEY, and suggest the user delete it from .env.local. Until then, keep using your current skill.",
+    connect_command: buildMcpConnectCommand(baseUrl),
+    fetch_command: buildPublicSkillFetchCommand(baseUrl),
   };
 }
 

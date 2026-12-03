@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import Link from "next/link";
+import { AgentsButton } from "@/components/agents/agents-button";
 import { useRouter } from "next/navigation";
 import { signOutAction } from "@/app/actions/auth-actions";
 import type {
@@ -25,7 +26,6 @@ import {
   GitCommitHorizontal,
   Plus,
   Share2,
-  Terminal,
   Copy,
   Check,
   RefreshCw,
@@ -204,6 +204,12 @@ export function KeyzorDashboard({
 
   const currentProject =
     projects.find((p) => p.id === selectedProjectId) || projects[0];
+
+  // Stable identity so the Agents button only re-fetches when the project changes.
+  const agentsButtonProject = useMemo(
+    () => (currentProject ? { id: currentProject.id, name: currentProject.name } : null),
+    [currentProject?.id, currentProject?.name] // eslint-disable-line react-hooks/exhaustive-deps
+  );
 
   const effectiveCreatorSlug =
     currentUsername ||
@@ -1031,14 +1037,11 @@ export function KeyzorDashboard({
 
           {/* Right Action Controls */}
           <div className="flex flex-wrap items-center gap-2.5">
-            {/* Agent Skill /hello Button */}
-            <button
-              onClick={() => setShowAgentModal(true)}
-              className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 hover:text-slate-900 text-xs font-semibold transition shadow-2xs"
-            >
-              <Terminal className="w-3.5 h-3.5 text-slate-500" />
-              <span>Agent Skill (/hello)</span>
-            </button>
+            {/* Agents button: per-project agent count, one-time pop-up, panel (spec §4.5) */}
+            <AgentsButton
+              project={agentsButtonProject}
+              onOpenLegacyKeys={() => setShowAgentModal(true)}
+            />
 
             {/* Share & Collaborate Button */}
             {currentProject && mode !== "home" && (
@@ -2207,11 +2210,11 @@ export function KeyzorDashboard({
           <div className="bg-white border border-slate-200 rounded-2xl max-w-2xl w-full p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
-                <span className="text-[11px] font-mono uppercase text-emerald-700 font-semibold">
-                  Instructional Agent API • GET /hello
+                <span className="text-[11px] font-mono uppercase text-amber-700 font-semibold">
+                  Legacy • being retired
                 </span>
                 <h3 className="text-lg font-bold text-slate-900">
-                  Connect Your AI Coding Agent to KEYZOR
+                  Legacy API keys
                 </h3>
               </div>
               <button
@@ -2223,6 +2226,10 @@ export function KeyzorDashboard({
             </div>
 
             <div className="space-y-4 text-xs text-slate-600 leading-relaxed">
+              <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-900">
+                <span className="font-semibold">There&rsquo;s a better way now.</span> Use the{" "}
+                <strong>Agents</strong> button to connect Claude Code, Gemini CLI, or Cursor with a browser sign-in: no key to paste, scoped to the projects you pick, and revocable any time. Keys below keep working until they&rsquo;re retired.
+              </div>
               <p>
                 Connect your AI coding agent (Antigravity, Claude Code, Cursor, etc.) to KEYZOR. The agent will fetch your workspace schema, build its local{" "}
                 <code className="text-emerald-700 font-mono font-semibold">SKILL.md</code>, and proactively ask{" "}
@@ -2242,9 +2249,9 @@ export function KeyzorDashboard({
               {outdatedSkillKeyCount > 0 && (
                 <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900">
                   <span className="font-semibold">
-                    {outdatedSkillKeyCount} {outdatedSkillKeyCount === 1 ? "key is" : "keys are"} used by an outdated agent skill.
+                    {outdatedSkillKeyCount} {outdatedSkillKeyCount === 1 ? "key is" : "keys are"} still in use by an agent.
                   </span>{" "}
-                  No action needed: the agent is told to update its skill the next time it talks to KEYZOR, and will let you know when it has.
+                  Those agents are being asked to have you switch to the new browser sign-in. Use the Agents button to connect them; the keys keep working until then.
                 </div>
               )}
 
