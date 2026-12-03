@@ -3,15 +3,13 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { AlertTriangle, Bot, Check, ChevronDown, ChevronRight, Copy, KeyRound, Plus, Trash2, X } from "lucide-react";
+import { AlertTriangle, Bot, Check, ChevronDown, ChevronRight, Copy, Plus, Trash2, X } from "lucide-react";
 import { buildAgentSetupSnippets, type AgentClientId } from "@/lib/mcp/setup";
 import type { ProjectAgentsData } from "@/lib/oauth/project-agents";
 
 interface Props {
   /** Project being viewed; null on the home screen with no projects. */
   project: { id: string; name: string } | null;
-  /** Opens the legacy API-key modal (kept until Phase 4 retires keys). */
-  onOpenLegacyKeys: () => void;
 }
 
 const SCOPE_SHORT: Record<string, string> = {
@@ -47,7 +45,7 @@ function relative(iso: string | null): string {
   return `${Math.round(h / 24)} days ago`;
 }
 
-export function AgentsButton({ project, onOpenLegacyKeys }: Props) {
+export function AgentsButton({ project }: Props) {
   const [data, setData] = useState<ProjectAgentsData | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   const [nudgeOpen, setNudgeOpen] = useState(false);
@@ -156,10 +154,6 @@ export function AgentsButton({ project, onOpenLegacyKeys }: Props) {
           data={data}
           onClose={() => setPanelOpen(false)}
           onChanged={load}
-          onOpenLegacyKeys={() => {
-            setPanelOpen(false);
-            onOpenLegacyKeys();
-          }}
         />
         </BodyPortal>
       )}
@@ -172,13 +166,11 @@ function AgentsPanel({
   data,
   onClose,
   onChanged,
-  onOpenLegacyKeys,
 }: {
   project: Props["project"];
   data: ProjectAgentsData | null;
   onClose: () => void;
   onChanged: () => Promise<void>;
-  onOpenLegacyKeys: () => void;
 }) {
   const [showOthers, setShowOthers] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -314,18 +306,6 @@ function AgentsPanel({
                 ))}
               </ul>
             )}
-          </div>
-        )}
-
-        {data && data.legacyKeyCount > 0 && (
-          <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center justify-between gap-3">
-            <span>
-              <KeyRound className="w-3.5 h-3.5 inline mr-1 -mt-0.5" />
-              Legacy API keys: <strong>{data.legacyKeyCount}</strong>. These will be retired. Connect an agent below to replace them.
-            </span>
-            <button onClick={onOpenLegacyKeys} className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-[11px] font-semibold whitespace-nowrap">
-              View keys
-            </button>
           </div>
         )}
 

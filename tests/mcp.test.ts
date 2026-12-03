@@ -7,7 +7,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { db, ensureDatabaseReady } from "@/db";
 import * as schema from "@/db/schema";
-import { createNewApiKey, createProject } from "@/lib/services/lifecycle-service";
+import { createProject } from "@/lib/services/lifecycle-service";
 import { registerDynamicClient } from "@/lib/oauth/clients";
 import {
   approveAuthorization,
@@ -17,7 +17,9 @@ import {
 } from "@/lib/oauth/service";
 import type { AgentScope } from "@/lib/oauth/config";
 import { addProjectToAgent, getProjectAgents, markAgentNudgeSeen } from "@/lib/oauth/project-agents";
-import { buildSkillUpdateNotice, KEYZOR_SKILL_VERSION } from "@/lib/api/skill-version";
+import { KEYZOR_SKILL_VERSION } from "@/lib/api/skill-version";
+import { NextRequest } from "next/server";
+import { middleware } from "@/middleware";
 import { POST as mcpPost, GET as mcpGet } from "@/app/mcp/route";
 import { GET as listProjectsRoute } from "@/app/api/v1/projects/route";
 import { GET as projectRoute } from "@/app/api/v1/projects/[projectSlug]/route";
@@ -141,8 +143,8 @@ describe("MCP transport and auth", () => {
   });
 
   it("refuses legacy API keys and tokens minted for the REST API", async () => {
-    const key = await createNewApiKey("legacy", alice);
-    expect((await rpc(key.rawKey, "initialize", {})).status).toBe(401);
+    const key = await insertLegacyKey(alice);
+    expect((await rpc(key, "initialize", {})).status).toBe(401);
     const { token } = await connect(alice, { resource: API });
     expect((await rpc(token, "initialize", {})).status).toBe(401);
   });
@@ -359,13 +361,70 @@ describe("skill v3", () => {
     expect(md).not.toMatch(/kz_live_|KEYZOR_API_KEY/);
   });
 
-  it("asks legacy key agents to have the user switch to MCP", () => {
-    const req = new Request(`${BASE}/api/v1/projects`, {
-      headers: { Authorization: "Bearer kz_live_x", "X-Keyzor-Skill-Version": "2" },
-    });
-    const notice = buildSkillUpdateNotice(req, BASE)!;
-    expect(notice.connect_command).toBe(`claude mcp add --transport http keyzor ${MCP}`);
-    expect(notice.fetch_command).not.toContain("Authorization");
-    expect(buildSkillUpdateNotice(new Request(BASE, { headers: { Authorization: "Bearer x", "X-Keyzor-Skill-Version": "3" } }), BASE)).toBeNull();
+});
+
+describe("phase 4: legacy kz_live_ keys are retired", () => {
+  it("rejects a key that still exists in api_keys on the REST API", async () => {
+    const key = await insertLegacyKey(alice);
+    const res = await listProjectsRoute(new Request(`${BASE}/api/v1/projects`, { headers: { Authorization: `Bearer ${key}` } }));
+    expect(res.status).toBe(401);
+  });
+
+  it("middleware answers REST calls with a retired key with reconnect instructions", async () => {
+    const res = middleware(
+      new NextRequest(`${BASE}/api/v1/projects`, { headers: { Authorization: "Bearer kz_live_abc123" } })
+    );
+    expect(res.status).toBe(401);
+    const body = await res.json();
+    expect(body.error).toBe("legacy_api_key_retired");
+    expect(body.connect_command).toBe(`claude mcp add --transport http keyzor ${MCP}`);
+    expect(body.cli_login_command).toBe(`npx @keyzor/cli login --url ${BASE}`);
+    expect(body.fetch_command).toBe(`curl -s "${BASE}/hello?format=skill"`);
+    expect(JSON.stringify(body)).not.toContain("abc123");
+
+    // Session and agent-token calls pass straight through.
+    const pass = middleware(new NextRequest(`${BASE}/api/v1/projects`, { headers: { Authorization: "Bearer kzat_x" } }));
+    expect(pass.headers.get("x-middleware-next")).toBe("1");
+    expect(middleware(new NextRequest(`${BASE}/api/v1/projects`)).headers.get("x-middleware-next")).toBe("1");
+  });
+
+  it("/hello explains the retirement for header keys and ?key=, and never echoes the key", async () => {
+    const viaHeader = await helloRoute(
+      new Request(`${BASE}/hello?format=skill`, { headers: { Authorization: "Bearer kz_live_secret1", "User-Agent": "curl/8" } })
+    );
+    expect(viaHeader.status).toBe(401);
+    const text = await viaHeader.text();
+    expect(text).toContain("retired");
+    expect(text).toContain("npx @keyzor/cli login");
+    expect(text).not.toContain("secret1");
+
+    const viaQuery = await helloRoute(new Request(`${BASE}/hello?format=json&key=kz_live_secret2`));
+    expect(viaQuery.status).toBe(401);
+    const json = await viaQuery.json();
+    expect(json.error).toBe("legacy_api_key_retired");
+    expect(JSON.stringify(json)).not.toContain("secret2");
+
+    // An agent token on /hello still just gets the public skill.
+    const tokenRes = await helloRoute(
+      new Request(`${BASE}/hello?format=skill`, { headers: { Authorization: "Bearer kzat_x", "User-Agent": "curl/8" } })
+    );
+    expect(tokenRes.status).toBe(200);
+  });
+
+  it("the key endpoints and key-based skill are gone", async () => {
+    await expect(import("@/app/api/v1/keys/route" as string)).rejects.toThrow();
   });
 });
+
+/** A pre-Phase-4 key row, as it may still exist in production's api_keys table. */
+async function insertLegacyKey(userId: string): Promise<string> {
+  const raw = `kz_live_${crypto.randomBytes(18).toString("base64url")}`;
+  await db.insert(schema.apiKeys).values({
+    id: `key_${crypto.randomBytes(5).toString("hex")}`,
+    userId,
+    name: "legacy",
+    keyHash: crypto.createHash("sha256").update(raw).digest("hex"),
+    keyPrefix: raw.slice(0, 12),
+  });
+  return raw;
+}

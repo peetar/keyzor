@@ -2,8 +2,6 @@ import { eq } from "drizzle-orm";
 import { auth } from "@/auth";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
-import { authenticateAgentRequest } from "@/lib/services/lifecycle-service";
-import { readSkillVersion } from "@/lib/api/skill-version";
 import { TOKEN_PREFIX, getPublicBaseUrl, getResourceAudiences } from "@/lib/oauth/config";
 import { getCoarseLocation, validateAccessToken } from "@/lib/oauth/service";
 import type { AgentScope } from "@/lib/oauth/config";
@@ -22,10 +20,9 @@ export interface ResolvedCaller {
   email?: string;
   /**
    * session: signed-in browser user
-   * api_key: legacy kz_live_ key (retired in Phase 4)
    * agent_token: OAuth access token (kzat_) tied to a scoped grant
    */
-  authType: "session" | "api_key" | "agent_token";
+  authType: "session" | "agent_token";
   grant?: CallerGrant;
 }
 
@@ -75,11 +72,12 @@ export async function resolveAgentTokenCaller(
 
 /**
  * Resolves the authenticated caller from either:
- * 1. Bearer token in the Authorization header (OAuth agent token or legacy API key)
+ * 1. Bearer token in the Authorization header (OAuth agent token, kzat_)
  * 2. NextAuth cookie session (for browser users)
  *
  * Returns null if the caller is not authenticated.
- * NEVER falls back to any hardcoded or default user.
+ * NEVER falls back to any hardcoded or default user. Retired kz_live_ keys (and
+ * any other bearer) resolve to null; the middleware explains the retirement.
  */
 export async function resolveCaller(
   req: Request,
@@ -88,27 +86,10 @@ export async function resolveCaller(
   const authHeader = req.headers.get("authorization");
   if (authHeader) {
     const raw = readBearer(authHeader);
-    if (raw.startsWith(TOKEN_PREFIX.access)) {
-      if (!options.agentTokens) return null;
+    if (raw.startsWith(TOKEN_PREFIX.access) && options.agentTokens) {
       return resolveAgentTokenCaller(req, raw, options.audience ?? "api");
     }
-
-    // Record which skill version this key's agent is running (0 = no version header)
-    const agentAuth = await authenticateAgentRequest(authHeader, {
-      skillVersion: readSkillVersion(req) ?? 0,
-    });
-    if (agentAuth.valid && agentAuth.userId) {
-      const displayName = agentAuth.userName
-        ? `${agentAuth.userName} (${agentAuth.keyName})`
-        : agentAuth.keyName;
-      return {
-        userId: agentAuth.userId,
-        name: displayName,
-        email: agentAuth.userEmail || "",
-        authType: "api_key",
-      };
-    }
-    // Bearer header was provided but is invalid or expired
+    // Any other bearer (including retired kz_live_ keys) is rejected outright.
     return null;
   }
 

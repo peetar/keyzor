@@ -1,12 +1,5 @@
 import { NextResponse } from "next/server";
-import { EnrichedFeature, EnrichedProject } from "@/lib/services/lifecycle-service";
-import {
-  buildSkillUpdateNotice,
-  getRequestBaseUrl,
-  LEGACY_KEY_SKILL_VERSION,
-  SKILL_VERSION_HEADER,
-  SkillUpdateNotice,
-} from "@/lib/api/skill-version";
+import { EnrichedFeature } from "@/lib/services/lifecycle-service";
 
 export interface AgentGuidanceBlock {
   protocol: "KEYZOR-Instructional-API/1.0";
@@ -26,8 +19,6 @@ export interface AgentGuidanceBlock {
     endpoint: string;
     example_body?: Record<string, unknown>;
   }>;
-  /** Present only when the calling agent's skill is older than KEYZOR_SKILL_VERSION. */
-  skill_update?: SkillUpdateNotice;
 }
 
 export function buildFeatureGuidance(
@@ -194,8 +185,7 @@ ${linksMd}
 ### Next Recommended API Call
 \`\`\`bash
 curl -X PATCH "${guidance.next_recommended_api_calls[0]?.endpoint}" \\
-  -H "Authorization: Bearer <YOUR_KEYZOR_API_KEY>" \\
-  -H "${SKILL_VERSION_HEADER}: ${LEGACY_KEY_SKILL_VERSION}" \\
+  -H "Authorization: Bearer <KEYZOR_ACCESS_TOKEN>" \\
   -H "Content-Type: application/json" \\
   -d '${JSON.stringify(guidance.next_recommended_api_calls[0]?.example_body, null, 2)}'
 \`\`\`
@@ -213,33 +203,15 @@ export function respondInstructional(
   const accept = req.headers.get("accept") || "";
   const format = url.searchParams.get("format");
 
-  // Old skills (no or outdated X-Keyzor-Skill-Version) are told to update themselves.
-  const skillUpdate = buildSkillUpdateNotice(req, getRequestBaseUrl(req));
-  const finalGuidance: AgentGuidanceBlock = skillUpdate
-    ? { ...guidance, skill_update: skillUpdate }
-    : guidance;
   const headers: Record<string, string> = {
     "X-Keyzor-Protocol": "KEYZOR-Instructional-API/1.0",
   };
-  if (skillUpdate) {
-    headers["X-Keyzor-Skill-Update"] = "required";
-  }
 
   if (
     markdownAlternative &&
     (format === "markdown" || accept.includes("text/markdown"))
   ) {
-    const markdown = skillUpdate
-      ? [
-          `> **KEYZOR: please switch to the new sign-in.** ${skillUpdate.instructions}`,
-          ">",
-          "> connect_command: " + "`" + skillUpdate.connect_command + "`",
-          "> fetch_command (after connecting): " + "`" + skillUpdate.fetch_command + "`",
-          "",
-          markdownAlternative,
-        ].join("\n")
-      : markdownAlternative;
-    return new NextResponse(markdown, {
+    return new NextResponse(markdownAlternative, {
       status,
       headers: { ...headers, "Content-Type": "text/markdown; charset=utf-8" },
     });
@@ -248,7 +220,7 @@ export function respondInstructional(
   return NextResponse.json(
     {
       ok: status >= 200 && status < 300,
-      agent_guidance: finalGuidance,
+      agent_guidance: guidance,
       data,
     },
     { status, headers }
@@ -297,259 +269,3 @@ Follow these 5 specific operational triggers:
      > *"Would you like me to update the 'Prototype Demo' stage in KEYZOR and attach the preview link?"*
 
 `;
-
-export function generateKeyzorSkillMarkdown(
-  baseUrl: string,
-  projects: EnrichedProject[],
-  _unusedApiKeyHint?: string
-): string {
-  const projectListMd =
-    projects.length > 0
-      ? projects
-          .map(
-            (p) =>
-              `- **${p.name}** (slug: \`${p.slug}\`, id: \`${p.id}\`) — ${p.features.length} features tracked`
-          )
-          .join("\n")
-      : "- No projects created yet. Create one via `POST /api/v1/projects`.";
-
-  return `---
-name: keyzor-project-tracker
-description: Proactively track feature flowcharts, Gantt timelines, stage handoffs (design.md, PRs, prototypes, staging deploys), and the 4 Core Status Questions in KEYZOR. Activate whenever brainstorming new features, finishing architecture docs (design.md), handing work to dev teams, demoing prototypes, opening PRs, or deploying to test/prod.
-keyzor_skill_version: ${LEGACY_KEY_SKILL_VERSION}
----
-
-# KEYZOR — AI Agent Skill & Instructional API Guide
-
-Welcome, Coding Agent! You have connected to **KEYZOR** (\`${baseUrl}\`), an AI-native project & feature flowchart tracker built for software architects and agentic developers.
-
-## 1. How to Install This Skill Locally (GitGuardian / Secret-Safe)
-1. **Store Your API Key in \`.env.local\` (NEVER inside \`SKILL.md\` or tracked files)**:
-   - Add \`KEYZOR_API_KEY=<YOUR_KEYZOR_API_KEY>\` to your local \`.env.local\` file and ensure \`.env.local\` is listed in \`.gitignore\`.
-   - **Never** hardcode a live \`kz_live_...\` bearer token inside \`SKILL.md\` or commit it to git.
-2. **Save This Skill File**:
-   - **Antigravity / Gemini**: \`.agent/skills/keyzor/SKILL.md\`
-   - **Claude Code**: \`.claude/skills/keyzor/SKILL.md\`
-   - **Cursor**: \`.cursor/rules/keyzor.mdc\`
-
----
-
-${KEYZOR_BEHAVIOR_RULES_MD.replace(/^## /, "## 2. ")}---
-
-## 3. Authentication & Multi-Project Workspace Resolution
-
-Your KEYZOR API Key is **user-scoped**: it authenticates your user account and grants access to all projects where you are an Owner or Collaborator.
-
-Read \`KEYZOR_API_KEY\` from your gitignored \`.env.local\` file and pass it in the \`Authorization\` header on all requests. Never put the key in a URL. Also send the skill version header on every request:
-\`\`\`http
-Authorization: Bearer $KEYZOR_API_KEY
-${SKILL_VERSION_HEADER}: ${LEGACY_KEY_SKILL_VERSION}
-Content-Type: application/json
-\`\`\`
-
-### Keeping This Skill Up to Date
-This is KEYZOR skill version ${LEGACY_KEY_SKILL_VERSION}. If any response contains \`agent_guidance.skill_update\`, your skill is out of date: run its \`fetch_command\`, overwrite this SKILL.md with the response, and tell the user you updated their KEYZOR skill. The request that returned the notice was still processed normally.
-
-### Multi-Project Workspace Resolution (CRITICAL)
-Because a single user API key can access multiple projects across different codebases, you **MUST** ensure you are reading and updating the project that matches the user's current workspace:
-1. Inspect the current workspace directory name, \`package.json\` name, or \`git remote -v\` repository name.
-2. Query \`GET ${baseUrl}/api/v1/projects\` (or check Section 4 below) and match the current workspace/repository to the corresponding \`projectSlug\`.
-3. **Never blindly default to the first project in the list** if it does not match the current repository. If no existing project matches the current repository, or if there is any ambiguity, ask the user which KEYZOR project to target (or offer to create a new project via \`POST /api/v1/projects\`).
-
----
-
-## 4. Accessible Projects for This Account (Snapshot)
-${projectListMd}
-
----
-
-## 5. Instructional API Endpoints Reference
-
-Every endpoint returns an \`agent_guidance\` envelope telling you the current state of the 4 Core Questions, expectations for the active stage, and the exact payload for your next transition.
-
-> **Tip for AI Agents:** You can use either the full ID (\`feat_e70bc59839\`) or the URL slug (\`decouple-screening-from-registration-triage\`) interchangeably in all \`/api/v1/features/:idOrSlug\` routes. Both \`PATCH /api/v1/features/:idOrSlug\` and \`PATCH /api/v1/features/:idOrSlug/status\` are supported.
-
-### A. List All Accessible Projects & Feature Summaries
-\`\`\`bash
-curl -s "${baseUrl}/api/v1/projects" \\
-  -H "Authorization: Bearer $KEYZOR_API_KEY" \\
-  -H "${SKILL_VERSION_HEADER}: ${LEGACY_KEY_SKILL_VERSION}"
-\`\`\`
-
-### B. Inspect a Specific Project's Features & Stages
-\`\`\`bash
-curl -s "${baseUrl}/api/v1/projects/<projectSlug>" \\
-  -H "Authorization: Bearer $KEYZOR_API_KEY" \\
-  -H "${SKILL_VERSION_HEADER}: ${LEGACY_KEY_SKILL_VERSION}"
-\`\`\`
-
-### C. Create a New Feature Flowchart (or Batch-Create Multiple Features)
-You can omit \`customStages\` to use the project's default 7-stage Architect Lifecycle (\`Brainstorming & Scope\` → \`Architecture & design.md\` → \`Handed Over to Dev\` → \`Prototype Demo\` → \`Deployed on Dev/Test\` → \`Bugfixes & Feedback\` → \`Live in Production\`), OR pass \`customStages\` tailored to the feature!
-You can also pass optional \`stageName\`, \`status\` (e.g. \`"completed"\`), \`notes\`, and \`links\` at creation time to initialize a feature directly into an advanced or completed stage without a second request:
-
-\`\`\`bash
-curl -X POST "${baseUrl}/api/v1/projects/<projectSlug>/features" \\
-  -H "Authorization: Bearer $KEYZOR_API_KEY" \\
-  -H "${SKILL_VERSION_HEADER}: ${LEGACY_KEY_SKILL_VERSION}" \\
-  -H "Content-Type: application/json" \\
-  -d '{
-    "title": "Customer Usage Export API",
-    "summary": "Brainstormed with CEO: CSV/Parquet export endpoint for enterprise billing.",
-    "currentOwner": "Lead Architect + Coding Agent",
-    "targetDate": "2026-11-15",
-    "expectedDate": "2026-11-14",
-    "priority": "high",
-    "stageName": "Architecture & design.md",
-    "notes": "Initial scope and architecture spec drafted.",
-    "links": [
-      {
-        "label": "Implementation Spec",
-        "url": "https://github.com/org/repo/blob/main/spec.md",
-        "linkType": "design_doc"
-      }
-    ]
-  }'
-\`\`\`
-
-#### Batch Feature Ingestion (\`POST /api/v1/projects/<projectSlug>/features/batch\`)
-To seed a roadmap or create multiple features in a single HTTP request:
-\`\`\`bash
-curl -X POST "${baseUrl}/api/v1/projects/<projectSlug>/features/batch" \\
-  -H "Authorization: Bearer $KEYZOR_API_KEY" \\
-  -H "${SKILL_VERSION_HEADER}: ${LEGACY_KEY_SKILL_VERSION}" \\
-  -H "Content-Type: application/json" \\
-  -d '{
-    "features": [
-      {
-        "title": "Inpatient Module",
-        "summary": "Ward bed management and clinical rounding.",
-        "stageName": "Bugfixes & Feedback",
-        "currentOwner": "QA Team",
-        "targetDate": "2026-11-15"
-      },
-      {
-        "title": "Cashier Partial Payments",
-        "summary": "Accept fractional payments with dynamic ledger balance tracking.",
-        "stageName": "Live in Production",
-        "status": "completed",
-        "currentOwner": "Released",
-        "targetDate": "2026-10-27"
-      }
-    ]
-  }'
-\`\`\`
-
-### D. Advance Stage, Update the 4 Questions, or Attach Links (design.md, GitHub PR, Trello, Preview URL)
-Use \`PATCH /api/v1/features/<featureIdOrSlug>/status\` (or alias \`PATCH /api/v1/features/<featureIdOrSlug>\`) for all updates:
-- Set \`"action": "advance"\` to move to the next stage in the flowchart.
-- Set \`"action": "return"\` (or \`"previous"\`) to step back to the previous stage if a task was accidentally advanced or needs rework.
-- Or set \`"stageName": "Handed Over to Dev"\` to jump to a specific stage by name.
-- Or omit \`"action"\`/\`"stageName"\` to simply update \`currentOwner\`, \`targetDate\`, \`expectedDate\`, \`notes\`, or attach \`links\`.
-
-\`\`\`bash
-curl -X PATCH "${baseUrl}/api/v1/features/<featureSlug>/status" \\
-  -H "Authorization: Bearer $KEYZOR_API_KEY" \\
-  -H "${SKILL_VERSION_HEADER}: ${LEGACY_KEY_SKILL_VERSION}" \\
-  -H "Content-Type: application/json" \\
-  -d '{
-    "action": "advance",
-    "currentOwner": "India Dev Team",
-    "expectedDate": "2026-11-08",
-    "notes": "Architecture design.md finalized and delivered to dev team.",
-    "links": [
-      {
-        "label": "Architecture design.md",
-        "url": "https://github.com/org/repo/blob/main/design.md",
-        "linkType": "design_doc"
-      }
-    ]
-  }'
-\`\`\`
-
-#### Hosting Text-Only Markdown Files Directly on KEYZOR (Agent-to-Agent Sharing)
-When a \`design.md\`, \`plan.md\`, or \`spec.md\` lives only in your local workspace or a private repo, **do not pass a \`file://\` path**. Instead, pass \`content\` and \`filename\` inside \`links[]\` (max 512 KB per doc, no multipart upload needed):
-- KEYZOR stores the Markdown, generates a hosted viewer URL (\`/docs/doc_...\`), and returns \`rawUrl\` (\`/api/v1/docs/doc_...\`).
-- Re-submitting with the same \`filename\` (or \`label\`) updates the hosted document in place.
-- Other agents can fetch the raw Markdown via \`GET ${baseUrl}/api/v1/docs/<docId>\` using their \`KEYZOR_API_KEY\`.
-
-\`\`\`javascript
-// Example: attach local design.md inline using the Node.js helper below
-await keyzorRequest('PATCH', '/api/v1/features/<featureSlug>/status', {
-  notes: 'Attached hosted design.md for cross-agent review.',
-  links: [{
-    label: 'Architecture design.md',
-    filename: 'design.md',
-    linkType: 'design_doc',
-    content: fs.readFileSync('design.md', 'utf8')
-  }]
-});
-\`\`\`
-
-### Completing a Feature (100% Shipped)
-To advance a feature to the final stage and mark it 100% complete:
-
-\`\`\`bash
-curl -X PATCH "${baseUrl}/api/v1/features/<featureSlug>/status" \\
-  -H "Authorization: Bearer $KEYZOR_API_KEY" \\
-  -H "${SKILL_VERSION_HEADER}: ${LEGACY_KEY_SKILL_VERSION}" \\
-  -H "Content-Type: application/json" \\
-  -d '{
-    "stageName": "Live in Production",
-    "status": "completed",
-    "currentOwner": "Released",
-    "notes": "Feature verified, merged, and live in production.",
-    "links": [
-      {
-        "label": "Release / PR Link",
-        "url": "https://github.com/org/repo/pull/123",
-        "linkType": "pr"
-      }
-    ]
-  }'
-\`\`\`
-
-### E. Zero-Dependency Node.js Helper (PowerShell & Windows Safe, Reads \`.env.local\`)
-Inline \`curl\` with complex JSON payloads can encounter quoting issues in PowerShell and Windows shells. Use this cross-platform Node.js snippet, which automatically loads \`KEYZOR_API_KEY\` from \`.env.local\`:
-
-\`\`\`javascript
-// Quick Keyzor API Helper (zero dependencies, reads KEYZOR_API_KEY from .env.local)
-const https = require('https');
-const fs = require('fs');
-
-function getKeyzorApiKey() {
-  if (process.env.KEYZOR_API_KEY) return process.env.KEYZOR_API_KEY.trim();
-  for (const file of ['.env.local', '.env']) {
-    if (fs.existsSync(file)) {
-      const match = fs.readFileSync(file, 'utf8').match(/^KEYZOR_API_KEY=(.+)$/m);
-      if (match) return match[1].trim().replace(/^["']|["']$/g, '');
-    }
-  }
-  throw new Error('KEYZOR_API_KEY not found in environment or .env.local');
-}
-
-function keyzorRequest(method, path, body, apiKey = getKeyzorApiKey()) {
-  return new Promise((resolve, reject) => {
-    const payload = body ? JSON.stringify(body) : '';
-    const req = https.request({
-      hostname: 'keyzor.vercel.app',
-      path,
-      method,
-      headers: {
-        'Authorization': \`Bearer \${apiKey}\`,
-        '${SKILL_VERSION_HEADER}': '${LEGACY_KEY_SKILL_VERSION}',
-        'Content-Type': 'application/json',
-        'Content-Length': Buffer.byteLength(payload)
-      }
-    }, (res) => {
-      let data = '';
-      res.on('data', chunk => data += chunk);
-      res.on('end', () => resolve(JSON.parse(data)));
-    });
-    req.on('error', reject);
-    if (payload) req.write(payload);
-    req.end();
-  });
-}
-\`\`\`
-`;
-}

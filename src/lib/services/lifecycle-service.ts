@@ -11,8 +11,6 @@ import * as schema from "@/db/schema";
 import {
   createEncryptedShareToken,
   verifyEncryptedShareToken,
-  generateApiKey,
-  hashApiKey,
 } from "@/lib/crypto";
 
 export interface FeatureLinkInput {
@@ -1737,119 +1735,6 @@ export async function updateFeatureStatus(
   const refreshed = await getFeatureByIdOrSlug(feature.id);
   if (!refreshed) throw new Error("Failed to reload updated feature");
   return refreshed;
-}
-
-export async function listApiKeys(userId?: string) {
-  await ensureDatabaseReady();
-  if (!userId) {
-    return [];
-  }
-
-  return db
-    .select()
-    .from(schema.apiKeys)
-    .where(eq(schema.apiKeys.userId, userId))
-    .orderBy(desc(schema.apiKeys.createdAt));
-}
-
-/** New API keys expire after this many days. Legacy keys (null expiry) are retired separately. */
-export const API_KEY_LIFETIME_DAYS = 90;
-
-export async function createNewApiKey(name: string, userId?: string) {
-  await ensureDatabaseReady();
-  if (!userId) {
-    throw new Error("Field 'userId' is required to create an API key.");
-  }
-  const { rawKey, keyHash, keyPrefix } = generateApiKey();
-  const id = `key_${crypto.randomBytes(5).toString("hex")}`;
-  const expiresAt = new Date(Date.now() + API_KEY_LIFETIME_DAYS * 24 * 60 * 60 * 1000);
-
-  await db.insert(schema.apiKeys).values({
-    id,
-    userId,
-    name: name.trim() || "Coding Agent Skill Key",
-    keyHash,
-    keyPrefix,
-    expiresAt,
-  });
-
-  return { id, name, rawKey, keyPrefix, expiresAt };
-}
-
-export async function revokeApiKey(keyId: string, userId: string) {
-  await ensureDatabaseReady();
-  if (!keyId || !userId) {
-    throw new Error("Both 'keyId' and 'userId' are required to revoke an API key.");
-  }
-
-  await db
-    .delete(schema.apiKeys)
-    .where(and(eq(schema.apiKeys.id, keyId), eq(schema.apiKeys.userId, userId)));
-
-  return { revoked: true, id: keyId };
-}
-
-export async function authenticateAgentRequest(
-  authHeader: string | null,
-  options: { skillVersion?: number } = {}
-): Promise<{
-  valid: boolean;
-  keyName: string;
-  userId?: string;
-  userName?: string;
-  userEmail?: string;
-}> {
-  await ensureDatabaseReady();
-  if (!authHeader) {
-    return { valid: false, keyName: "Unauthenticated" };
-  }
-
-  const token = authHeader.replace(/^Bearer\s+/i, "").trim();
-  if (
-    !token ||
-    token.startsWith("kz_live_eXKA") ||
-    token.startsWith("kz_live_demo")
-  ) {
-    return { valid: false, keyName: "Revoked or Unauthenticated Key" };
-  }
-
-  const hashed = hashApiKey(token);
-  const found = await db
-    .select()
-    .from(schema.apiKeys)
-    .where(eq(schema.apiKeys.keyHash, hashed));
-
-  if (found.length === 0) {
-    return { valid: false, keyName: "Invalid Key" };
-  }
-
-  if (found[0].expiresAt && found[0].expiresAt.getTime() <= Date.now()) {
-    return { valid: false, keyName: "Expired Key" };
-  }
-
-  await db
-    .update(schema.apiKeys)
-    .set({
-      lastUsedAt: new Date(),
-      ...(options.skillVersion !== undefined
-        ? { lastSkillVersion: options.skillVersion }
-        : {}),
-    })
-    .where(eq(schema.apiKeys.id, found[0].id));
-
-  const userRows = await db
-    .select()
-    .from(schema.users)
-    .where(eq(schema.users.id, found[0].userId));
-  const userRow = userRows[0];
-
-  return {
-    valid: true,
-    keyName: found[0].name,
-    userId: found[0].userId,
-    userName: userRow?.name,
-    userEmail: userRow?.email,
-  };
 }
 
 export async function getOrCreateUser(input: {
