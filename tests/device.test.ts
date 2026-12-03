@@ -245,7 +245,7 @@ describe("skill for agents without MCP", () => {
     const res = await helloRoute(new Request(`${BASE}/hello?format=skill&via=cli`));
     expect(res.status).toBe(200);
     const md = await res.text();
-    expect(md).toContain("npx keyzor login --url https://keyzor.test");
+    expect(md).toContain("npx @keyzor/cli login --url https://keyzor.test");
     expect(md).toContain("Never read, print, copy, or edit the CLI's credentials file");
     expect(md).toContain("Would you like me to update the KEYZOR flowchart?");
     expect(md).not.toMatch(/kz_live_|kzat_|kzrt_/);

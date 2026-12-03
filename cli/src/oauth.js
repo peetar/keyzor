@@ -110,7 +110,7 @@ export async function deviceLogin({
       case "access_denied":
         throw new CliError("The connection was declined in the browser.", "access_denied");
       case "expired_token":
-        throw new CliError("The code expired before it was approved. Run `keyzor login` again.", "expired_token");
+        throw new CliError("The code expired before it was approved. Run `npx @keyzor/cli login` again.", "expired_token");
       case "too_many_requests":
         interval += 5;
         continue;
@@ -118,13 +118,13 @@ export async function deviceLogin({
         throw new CliError(res.body.error_description || `Login failed (HTTP ${res.status}).`, res.body.error);
     }
   }
-  throw new CliError("The code expired before it was approved. Run `keyzor login` again.", "expired_token");
+  throw new CliError("The code expired before it was approved. Run `npx @keyzor/cli login` again.", "expired_token");
 }
 
 /** Returns a valid access token, refreshing it when it expires within a minute. */
 export async function getAccessToken(baseUrl, { force = false, fetchImpl = fetch } = {}) {
   const creds = loadCredentials(baseUrl);
-  if (!creds) throw new CliError("Not logged in. Run `keyzor login` first.", "not_logged_in");
+  if (!creds) throw new CliError("Not logged in. Run `npx @keyzor/cli login` first.", "not_logged_in");
   if (!force && creds.access_token && creds.expires_at - Date.now() > 60_000) return creds.access_token;
 
   const res = await postForm(
@@ -138,7 +138,7 @@ export async function getAccessToken(baseUrl, { force = false, fetchImpl = fetch
   }
   if (res.body.error === "invalid_grant") {
     clearCredentials(baseUrl);
-    throw new CliError("This device's KEYZOR connection ended (revoked or expired). Run `keyzor login` again.", "not_logged_in");
+    throw new CliError("This device's KEYZOR connection ended (revoked or expired). Run `npx @keyzor/cli login` again.", "not_logged_in");
   }
   throw new CliError(res.body.error_description || `Token refresh failed (HTTP ${res.status}).`, res.body.error);
 }

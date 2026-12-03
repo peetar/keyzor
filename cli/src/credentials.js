@@ -62,7 +62,7 @@ export function clearCredentials(baseUrl, file = getCredentialsPath()) {
   return true;
 }
 
-/** The server used by the last `keyzor login`, so later commands don't need --url. */
+/** The server used by the last `@keyzor/cli login`, so later commands don't need --url. */
 export function getDefaultServer(file = getCredentialsPath()) {
   const value = readAll(file).default_server;
   return typeof value === "string" ? value : null;

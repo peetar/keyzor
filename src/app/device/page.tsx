@@ -75,7 +75,7 @@ function CodeEntry({ error, initial }: { error?: string | null; initial?: string
         </button>
       </form>
       <p className="text-[11px] text-slate-500 flex items-center gap-1.5">
-        <Terminal className="w-3.5 h-3.5" /> Get a code by running <code className="font-mono">npx keyzor login</code>.
+        <Terminal className="w-3.5 h-3.5" /> Get a code by running <code className="font-mono">npx @keyzor/cli login</code>.
       </p>
     </>
   );

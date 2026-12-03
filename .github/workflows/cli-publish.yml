@@ -1,9 +1,10 @@
 name: Publish CLI
 
-# Publishes @keyzor/cli and the unscoped `keyzor` wrapper to npm with
+# Publishes @keyzor/cli to npm with
 # provenance, using npm trusted publishing (OIDC). No npm token is stored in
 # GitHub. Trigger by pushing a tag like `cli-v0.1.0` whose version matches
-# cli/package.json and cli/wrapper/package.json.
+# cli/package.json. (npm rejected the unscoped `keyzor` name as too similar
+# to `keytar`, so there is no short-name wrapper.)
 
 on:
   push:
@@ -31,13 +32,7 @@ jobs:
         shell: bash
         run: |
           CLI_VERSION=$(node -p "require('./cli/package.json').version")
-          WRAPPER_VERSION=$(node -p "require('./cli/wrapper/package.json').version")
-          WRAPPER_DEP=$(node -p "require('./cli/wrapper/package.json').dependencies['@keyzor/cli']")
-          echo "cli=$CLI_VERSION wrapper=$WRAPPER_VERSION dep=$WRAPPER_DEP"
-          if [ "$CLI_VERSION" != "$WRAPPER_VERSION" ] || [ "$CLI_VERSION" != "$WRAPPER_DEP" ]; then
-            echo "::error::cli/package.json, cli/wrapper/package.json and its @keyzor/cli dependency must have the same version"
-            exit 1
-          fi
+          echo "cli=$CLI_VERSION"
           if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "cli-v$CLI_VERSION" ]; then
             echo "::error::Tag ${GITHUB_REF_NAME} does not match version $CLI_VERSION"
             exit 1
@@ -47,8 +42,4 @@ jobs:
 
       - name: Publish @keyzor/cli
         working-directory: cli
-        run: npm publish --provenance --access public
-
-      - name: Publish keyzor (wrapper)
-        working-directory: cli/wrapper
         run: npm publish --provenance --access public
