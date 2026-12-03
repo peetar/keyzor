@@ -36,6 +36,11 @@ function getOrCreateDbInstance(): DrizzleInstance {
     return globalForDb.__keyzorDb;
   }
 
+  if (!globalForDb.__keyzorPglite && process.env.KEYZOR_PGLITE_IN_MEMORY === "1") {
+    // Tests: a throwaway in-memory database, never the local dev data directory
+    globalForDb.__keyzorPglite = new PGlite();
+  }
+
   if (!globalForDb.__keyzorPglite) {
     const dataDir = path.join(process.cwd(), ".keyzor-data", "pgdata");
     try {
@@ -243,6 +248,87 @@ export async function ensureDatabaseReady(): Promise<void> {
         reviewed_by TEXT REFERENCES users(id) ON DELETE SET NULL,
         created_at TIMESTAMP NOT NULL DEFAULT NOW(),
         reviewed_at TIMESTAMP
+      )
+    `);
+
+    // ─── Agent auth v2 tables (docs/plans/KEYZOR_AGENT_AUTH_V2_SPEC.md §7) ───
+    await activeDb.execute(sql`
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS agent_nudge_seen_at TIMESTAMP;
+    `);
+    await activeDb.execute(sql`
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS pending_connect_project_id TEXT;
+    `);
+    await activeDb.execute(sql`
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS pending_connect_expires_at TIMESTAMP;
+    `);
+
+    await activeDb.execute(sql`
+      CREATE TABLE IF NOT EXISTS oauth_clients (
+        id TEXT PRIMARY KEY,
+        client_name TEXT NOT NULL,
+        redirect_uris JSONB NOT NULL,
+        registration_type TEXT NOT NULL,
+        verified BOOLEAN NOT NULL DEFAULT FALSE,
+        metadata_fetched_at TIMESTAMP,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW()
+      )
+    `);
+
+    await activeDb.execute(sql`
+      CREATE TABLE IF NOT EXISTS agent_grants (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        client_id TEXT NOT NULL REFERENCES oauth_clients(id) ON DELETE CASCADE,
+        label TEXT NOT NULL,
+        scopes JSONB NOT NULL,
+        all_projects BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        last_used_at TIMESTAMP,
+        last_used_location TEXT,
+        expires_at TIMESTAMP NOT NULL,
+        revoked_at TIMESTAMP
+      )
+    `);
+
+    await activeDb.execute(sql`
+      CREATE TABLE IF NOT EXISTS agent_grant_projects (
+        grant_id TEXT NOT NULL REFERENCES agent_grants(id) ON DELETE CASCADE,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE
+      )
+    `);
+    await activeDb.execute(sql`
+      CREATE UNIQUE INDEX IF NOT EXISTS agent_grant_projects_pk ON agent_grant_projects (grant_id, project_id);
+    `);
+
+    await activeDb.execute(sql`
+      CREATE TABLE IF NOT EXISTS agent_tokens (
+        id TEXT PRIMARY KEY,
+        grant_id TEXT NOT NULL REFERENCES agent_grants(id) ON DELETE CASCADE,
+        family_id TEXT NOT NULL,
+        token_type TEXT NOT NULL,
+        token_hash TEXT NOT NULL UNIQUE,
+        audience TEXT NOT NULL,
+        expires_at TIMESTAMP NOT NULL,
+        used_at TIMESTAMP,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW()
+      )
+    `);
+
+    await activeDb.execute(sql`
+      CREATE TABLE IF NOT EXISTS oauth_pending_authorizations (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        code_hash TEXT NOT NULL UNIQUE,
+        user_code TEXT,
+        client_id TEXT NOT NULL REFERENCES oauth_clients(id) ON DELETE CASCADE,
+        user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+        grant_id TEXT REFERENCES agent_grants(id) ON DELETE CASCADE,
+        redirect_uri TEXT,
+        code_challenge TEXT,
+        resource TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        expires_at TIMESTAMP NOT NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW()
       )
     `);
 
