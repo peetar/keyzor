@@ -384,13 +384,14 @@ Built with `@modelcontextprotocol/sdk` (or Vercel's `mcp-handler` wrapper) as a 
 
 - `/hello` stops accepting `?key=`. It becomes fully public and returns a generic, secret-free skill: setup command per agent, behavior rules, stage meanings, tool list.
 - The dashboard's **Agent Skill** button becomes the **Agents** button (§4.5). Its **Connect a new agent** section has copyable one-liners per agent (`claude mcp add …`, Cursor `mcp.json` snippet, `npx keyzor login`). None of them contain secrets.
+- **Skill versioning (built in Phase 0):** skills carry `keyzor_skill_version` and send `X-Keyzor-Skill-Version` on every request. Bearer requests reporting an older version (or none) get a fixed `agent_guidance.skill_update` notice telling the agent to re-fetch its skill and tell the user; `api_keys.last_skill_version` records what each key's agent last reported, and the agent modal shows how many keys are on an outdated skill. **When the MCP server ships, raise `KEYZOR_SKILL_VERSION` to 3** and point the notice at the MCP setup command, so existing key-based agents are told to migrate automatically.
 - The project-specific list currently embedded in the skill (project names/slugs) is dropped. The agent calls `list_projects` at runtime instead.
 
 ## 9. Rollout Plan
 
 | Phase | Scope | Exit criteria |
 | :--- | :--- | :--- |
-| **0. Hardening** (do first, small) | Remove `/hello?key=`; fail startup in production if `AUTH_SECRET` is missing; stop trusting `body.actorName`; add `expires_at` to `api_keys` (default 90 days for new keys); reserve new route names | No secret ever in a URL; no hardcoded secret path in prod |
+| **0. Hardening** (do first, small) | Remove `/hello?key=`; fail startup in production if `AUTH_SECRET` is missing; stop trusting `body.actorName`; add `expires_at` to `api_keys` (default 90 days for new keys); only a signed-in session may create keys (an API key can no longer mint more keys); reserve new route names | No secret ever in a URL; no hardcoded secret path in prod |
 | **1. Authorization server** | Tables, metadata endpoints, DCR + CIMD, authorize/consent, token, revoke, `/login?callbackUrl`, Connected Agents UI | A test client completes auth-code + PKCE and refresh rotation end to end |
 | **2. MCP server** | `/mcp` with the tool set, `resolveCaller` + `authorizeProjectAction` on all routes, attribution columns, Agents button + one-time pop-up + panel (§4.5) | `claude mcp add` → browser consent → tools work; revoke in UI kills access within one request |
 | **3. Device flow + CLI** | `/oauth/device_authorization`, `/device`, `cli/` package, non-MCP skill | `npx keyzor login` works on Windows, macOS, Linux |

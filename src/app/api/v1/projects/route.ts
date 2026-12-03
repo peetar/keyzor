@@ -4,7 +4,7 @@ import {
   createProject,
 } from "@/lib/services/lifecycle-service";
 import { respondInstructional } from "@/lib/api/instructional-envelope";
-import { resolveCaller } from "@/lib/api/auth-helper";
+import { resolveCaller, getCallerAttribution } from "@/lib/api/auth-helper";
 
 function getBaseUrl(req: Request): string {
   const url = new URL(req.url);
@@ -96,8 +96,7 @@ export async function POST(req: Request) {
       slug: body.slug,
       defaultStages: body.defaultStages,
       ownerId: caller.userId,
-      actorName: body.actorName || caller.name || (caller.authType === "api_key" ? "Agent" : "Architect"),
-      actorType: body.actorType || (caller.authType === "api_key" ? "agent" : "human"),
+      ...getCallerAttribution(caller),
     });
 
     return respondInstructional(

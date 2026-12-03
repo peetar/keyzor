@@ -97,6 +97,10 @@ export const apiKeys = pgTable("api_keys", {
   keyHash: text("key_hash").notNull().unique(),
   keyPrefix: text("key_prefix").notNull(),
   lastUsedAt: timestamp("last_used_at"),
+  // Null only for legacy keys created before expiry was introduced (retired in Phase 4).
+  expiresAt: timestamp("expires_at"),
+  // Skill version the key's agent last reported (0 = request without the version header).
+  lastSkillVersion: integer("last_skill_version"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

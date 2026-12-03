@@ -96,8 +96,16 @@ export async function ensureDatabaseReady(): Promise<void> {
         key_hash TEXT NOT NULL UNIQUE,
         key_prefix TEXT NOT NULL,
         last_used_at TIMESTAMP,
+        expires_at TIMESTAMP,
+        last_skill_version INTEGER,
         created_at TIMESTAMP NOT NULL DEFAULT NOW()
       )
+    `);
+    await activeDb.execute(sql`
+      ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP;
+    `);
+    await activeDb.execute(sql`
+      ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS last_skill_version INTEGER;
     `);
 
     await activeDb.execute(sql`

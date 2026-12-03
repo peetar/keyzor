@@ -7,6 +7,10 @@ import {
   generateKeyzorSkillMarkdown,
   generateSetupInstructionsMarkdown,
 } from "@/lib/api/instructional-envelope";
+import {
+  buildSkillFetchCommand,
+  KEYZOR_SKILL_VERSION,
+} from "@/lib/api/skill-version";
 
 function getBaseUrl(req: Request): string {
   const url = new URL(req.url);
@@ -26,7 +30,38 @@ export async function GET(req: Request) {
   const userAgent = (req.headers.get("user-agent") || "").toLowerCase();
 
   const baseUrl = getBaseUrl(req);
-  const apiKey = url.searchParams.get("key")?.trim() || "";
+
+  // API keys must never travel in URLs (they end up in access logs, proxies and
+  // shell history). Reject ?key= outright and never echo the value back.
+  if (url.searchParams.has("key")) {
+    const fetchCommand = buildSkillFetchCommand(baseUrl);
+    const message =
+      "API keys in the URL (?key=) are no longer accepted because URLs are logged. " +
+      "Send the key in the Authorization header instead.";
+    const steps = [
+      "If KEYZOR_API_KEY is not already in your gitignored .env.local, save it there (use the key from the ?key= value you just tried; never write it into tracked files).",
+      `Re-run the request with the key in a header: ${fetchCommand}`,
+      "Save the response as your KEYZOR skill (SKILL.md), replacing any older version.",
+      "Optional: because this key was sent in a URL, suggest the user generate a fresh key in the KEYZOR dashboard.",
+    ];
+    if (format === "json" || accept.includes("application/json")) {
+      return NextResponse.json(
+        { ok: false, error: message, fix: { fetch_command: fetchCommand, steps } },
+        { status: 400 }
+      );
+    }
+    const body =
+      `Error 400: ${message}\n\nHow to fix (for AI agents):\n` +
+      steps.map((s, i) => `${i + 1}. ${s}`).join("\n") +
+      "\n";
+    return new NextResponse(body, {
+      status: 400,
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+    });
+  }
+
+  const authHeader = req.headers.get("authorization") || "";
+  const apiKey = authHeader.replace(/^Bearer\s+/i, "").trim();
 
   const isBrowserHtmlRequest =
     format === "html" ||
@@ -56,7 +91,7 @@ export async function GET(req: Request) {
               "Create a new project on your dashboard (if you don't have one yet)",
             step_3:
               "Click 'Agent Skill (/hello)' in the navigation bar to generate your secure random API key",
-            step_4: `Query GET ${baseUrl}/hello?format=skill&key=<YOUR_API_KEY> to install your personalized agent skill`,
+            step_4: `Query GET ${baseUrl}/hello?format=skill with the header "Authorization: Bearer <YOUR_API_KEY>" to install your personalized agent skill`,
           },
           dashboard_url: baseUrl,
           login_url: `${baseUrl}/login`,
@@ -123,7 +158,7 @@ export async function GET(req: Request) {
       <li class="flex items-start gap-3">
         <span class="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 font-bold flex items-center justify-center shrink-0">3</span>
         <div>
-          <strong class="text-slate-900">Generate Agent Key &amp; Query:</strong> Click &ldquo;Agent Skill (/hello)&rdquo; on the top navigation bar to generate your secure random key, then query with your key.
+          <strong class="text-slate-900">Generate Agent Key &amp; Query:</strong> Click &ldquo;Agent Skill (/hello)&rdquo; on the top navigation bar to generate your secure random key, then query with your key in the Authorization header.
         </div>
       </li>
     </ol>
@@ -150,7 +185,10 @@ export async function GET(req: Request) {
   }
 
   // Key was provided: validate key and fetch only the authenticated user's projects
-  const agentAuth = await authenticateAgentRequest("Bearer " + apiKey);
+  // Fetching the skill here means the agent is about to install the current version.
+  const agentAuth = await authenticateAgentRequest("Bearer " + apiKey, {
+    skillVersion: KEYZOR_SKILL_VERSION,
+  });
   if (!agentAuth.valid || !agentAuth.userId) {
     if (format === "json" || accept === "application/json") {
       return NextResponse.json(
@@ -168,7 +206,7 @@ export async function GET(req: Request) {
   }
 
   const projects = await listProjects(agentAuth.userId);
-  const skillMarkdown = generateKeyzorSkillMarkdown(baseUrl, projects, apiKey);
+  const skillMarkdown = generateKeyzorSkillMarkdown(baseUrl, projects);
 
   if (format === "json" || accept === "application/json") {
     return NextResponse.json(
@@ -200,85 +238,14 @@ export async function GET(req: Request) {
     );
   }
 
-  if (!isBrowserHtmlRequest || format === "skill" || format === "markdown") {
-    return new NextResponse(skillMarkdown, {
-      status: 200,
-      headers: {
-        "Content-Type": "text/markdown; charset=utf-8",
-        "X-Keyzor-Protocol": "KEYZOR-Instructional-API/1.0",
-      },
-    });
-  }
-
-  // Browser HTML view with valid key
-  const escapedSkill = skillMarkdown
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-
-  const html = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>KEYZOR /hello — Agent Skill &amp; Instructional API</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-</head>
-<body class="bg-slate-50 text-slate-900 min-h-screen font-sans antialiased">
-  <div class="max-w-4xl mx-auto px-6 py-10">
-    <div class="flex items-center justify-between border-b border-slate-200 pb-6 mb-8">
-      <div>
-        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-mono mb-3">
-          GET /hello • AUDIENCE-AWARE ENDPOINT
-        </div>
-        <h1 class="text-2xl font-bold tracking-tight text-slate-900">KEYZOR Instructional Agent Protocol</h1>
-        <p class="text-slate-500 mt-1 text-sm">
-          You are viewing the browser preview. When your AI coding agent fetches <code class="text-indigo-600">${baseUrl}/hello?key=...</code>, it receives the raw <code class="text-emerald-700">SKILL.md</code> payload.
-        </p>
-      </div>
-      <a href="/" class="px-4 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 text-sm font-medium border border-slate-300 shadow-2xs transition">
-        ← Back to Dashboard
-      </a>
-    </div>
-
-    <div class="bg-white border border-slate-200 rounded-2xl p-6 mb-8 shadow-xs">
-      <h2 class="text-sm font-semibold uppercase tracking-wider text-indigo-600 mb-2">
-        1-Click Prompt to Onboard Your AI Coding Agent
-      </h2>
-      <p class="text-xs text-slate-500 mb-3">
-        Paste this instruction into Antigravity, Claude Code, Cursor, or Windsurf:
-      </p>
-      <div class="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center bg-slate-50 border border-slate-200 rounded-xl p-3">
-        <code id="agent-prompt" class="text-xs text-emerald-800 font-mono flex-1 break-all">Save KEYZOR_API_KEY=${apiKey} in .env.local (never write raw API keys into tracked files), then fetch ${baseUrl}/hello?format=skill&key=${apiKey} and save the returned instructions as your KEYZOR skill (SKILL.md). Then show me the current status of our projects.</code>
-        <button onclick="navigator.clipboard.writeText(document.getElementById('agent-prompt').innerText); this.innerText='Copied!'; setTimeout(()=>this.innerText='Copy Agent Prompt', 2000);" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs whitespace-nowrap shadow-xs transition">
-          Copy Agent Prompt
-        </button>
-      </div>
-      <div class="flex gap-4 mt-4 text-xs text-slate-500">
-        <a href="/hello?format=skill&key=${apiKey}" class="text-indigo-600 hover:underline font-mono">View Raw Agent Markdown (?format=skill)</a>
-        <span>•</span>
-        <a href="/hello?format=json&key=${apiKey}" class="text-indigo-600 hover:underline font-mono">View Structured JSON (?format=json)</a>
-      </div>
-    </div>
-
-    <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
-      <div class="px-5 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-        <span class="text-xs font-mono text-slate-700 font-semibold">Auto-Generated SKILL.md Payload</span>
-        <button onclick="navigator.clipboard.writeText(document.getElementById('raw-skill').innerText); this.innerText='Copied SKILL.md!'; setTimeout(()=>this.innerText='Copy SKILL.md', 2000);" class="px-3 py-1 rounded-lg bg-white hover:bg-slate-50 text-xs text-slate-700 font-medium border border-slate-300 shadow-2xs">
-          Copy SKILL.md
-        </button>
-      </div>
-      <pre id="raw-skill" class="p-5 text-xs font-mono text-slate-800 overflow-x-auto leading-relaxed whitespace-pre-wrap">${escapedSkill}</pre>
-    </div>
-  </div>
-</body>
-</html>`;
-
-  return new NextResponse(html, {
+  // Authenticated requests always receive raw Markdown. Browsers cannot send the
+  // Authorization header, so there is no longer an HTML view that embeds the key.
+  return new NextResponse(skillMarkdown, {
     status: 200,
     headers: {
-      "Content-Type": "text/html; charset=utf-8",
+      "Content-Type": "text/markdown; charset=utf-8",
       "X-Keyzor-Protocol": "KEYZOR-Instructional-API/1.0",
+      "Cache-Control": "no-store",
     },
   });
 }

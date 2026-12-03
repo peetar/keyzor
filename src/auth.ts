@@ -2,6 +2,7 @@ import NextAuth from "next-auth";
 import GitHub from "next-auth/providers/github";
 import Google from "next-auth/providers/google";
 import { getOrCreateUser, getUserById } from "@/lib/services/lifecycle-service";
+import { getAuthSecret } from "@/lib/auth-secret";
 
 const providers = [];
 
@@ -26,9 +27,7 @@ if (process.env.AUTH_GOOGLE_ID && process.env.AUTH_GOOGLE_SECRET) {
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
   trustHost: true,
-  secret:
-    process.env.AUTH_SECRET ||
-    "keyzor-dev-secret-key-change-in-production-32bytes",
+  secret: getAuthSecret(),
   providers,
   session: {
     strategy: "jwt",

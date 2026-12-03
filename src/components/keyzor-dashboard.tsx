@@ -19,6 +19,7 @@ import {
   formatShortDate,
   getStageProgressDotClass,
 } from "./flowchart-gantt-views";
+import { KEYZOR_SKILL_VERSION } from "@/lib/api/skill-version";
 import {
   BarChart3,
   GitCommitHorizontal,
@@ -198,6 +199,7 @@ export function KeyzorDashboard({
 
   // API key generation inside Agent Modal
   const [activeApiKey, setActiveApiKey] = useState(defaultApiKey);
+  const [activeApiKeyExpiresAt, setActiveApiKeyExpiresAt] = useState<string | null>(null);
   const [newKeyLabel, setNewKeyLabel] = useState("");
 
   const currentProject =
@@ -253,6 +255,26 @@ export function KeyzorDashboard({
             f.slug.toLowerCase() === focusedFeatureId.toLowerCase()
         ) || null
       : null;
+
+  // Keys whose agents are still running an older skill (they update themselves on next use).
+  const [outdatedSkillKeyCount, setOutdatedSkillKeyCount] = useState(0);
+  useEffect(() => {
+    if (!showAgentModal) return;
+    let cancelled = false;
+    fetch("/api/v1/keys")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (cancelled || !json?.keys) return;
+        const outdated = (json.keys as Array<{ lastUsedAt: string | null; lastSkillVersion: number | null }>).filter(
+          (k) => k.lastUsedAt && (k.lastSkillVersion ?? 0) < KEYZOR_SKILL_VERSION
+        ).length;
+        setOutdatedSkillKeyCount(outdated);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [showAgentModal]);
 
   const topScrollRef = useRef<HTMLDivElement>(null);
   const tableScrollRef = useRef<HTMLDivElement>(null);
@@ -711,6 +733,7 @@ export function KeyzorDashboard({
       const json = await res.json();
       if (json.key?.rawKey) {
         setActiveApiKey(json.key.rawKey);
+        setActiveApiKeyExpiresAt(json.key.expiresAt ?? null);
         setNewKeyLabel("");
       }
     }
@@ -911,7 +934,7 @@ export function KeyzorDashboard({
     ? `${origin}/join?code=${currentProject.inviteCode}`
     : `${origin}/join`;
 
-  const agentOnboardingPrompt = `Save KEYZOR_API_KEY=${activeApiKey} in .env.local (ensure .env.local is gitignored and never write raw API keys into tracked files), then fetch ${origin}/hello?format=skill&key=${activeApiKey} and save the returned instructions as your KEYZOR skill (SKILL.md). Whenever we brainstorm a new feature, finish a design.md, demo a prototype, or open a PR, ask me: "Would you like to update the KEYZOR flowchart?"`;
+  const agentOnboardingPrompt = `Save KEYZOR_API_KEY=${activeApiKey} in .env.local (ensure .env.local is gitignored and never write raw API keys into tracked files), then fetch ${origin}/hello?format=skill with the header "Authorization: Bearer $KEYZOR_API_KEY" (read the key from .env.local; never put it in a URL) and save the returned instructions as your KEYZOR skill (SKILL.md). Whenever we brainstorm a new feature, finish a design.md, demo a prototype, or open a PR, ask me: "Would you like to update the KEYZOR flowchart?"`;
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
@@ -2209,6 +2232,15 @@ export function KeyzorDashboard({
                 whenever you brainstorm a feature, finish a <code className="font-mono">design.md</code>, demo a prototype, or open a PR.
               </p>
 
+              {outdatedSkillKeyCount > 0 && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900">
+                  <span className="font-semibold">
+                    {outdatedSkillKeyCount} {outdatedSkillKeyCount === 1 ? "key is" : "keys are"} used by an outdated agent skill.
+                  </span>{" "}
+                  No action needed: the agent is told to update its skill the next time it talks to KEYZOR, and will let you know when it has.
+                </div>
+              )}
+
               {activeApiKey ? (
                 <>
                   <div className="p-3.5 rounded-xl bg-emerald-50/60 border border-emerald-200 space-y-2">
@@ -2250,6 +2282,11 @@ export function KeyzorDashboard({
                         {copiedId === "raw-key" ? "Copied Key!" : "Copy Key"}
                       </button>
                     </div>
+                    <p className="text-[11px] text-slate-500">
+                      {activeApiKeyExpiresAt
+                        ? `This key expires on ${new Date(activeApiKeyExpiresAt).toLocaleDateString()}. Generate a new one before then.`
+                        : "New keys expire after 90 days."}
+                    </p>
                     <div className="flex gap-2 pt-1">
                       <input
                         type="text"
