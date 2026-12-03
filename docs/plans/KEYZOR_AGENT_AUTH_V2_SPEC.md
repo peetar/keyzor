@@ -1,6 +1,6 @@
 # KEYZOR — Agent Authentication & Configuration v2
 
-**Status:** Phases 0–3 implemented (CLI not yet published to npm); all open questions decided · **Date:** 2026-12-02 · **Owner:** Peter Trice
+**Status:** Phases 0–4 implemented; `@keyzor/cli` published to npm; all open questions decided · **Date:** 2026-12-03 · **Owner:** Peter Trice
 
 ## 1. Problem
 
@@ -395,7 +395,7 @@ Built with `@modelcontextprotocol/sdk` (or Vercel's `mcp-handler` wrapper) as a 
 | **1. Authorization server** | Tables, metadata endpoints, DCR + CIMD, authorize/consent, token, revoke, `/login?callbackUrl`, Connected Agents UI | A test client completes auth-code + PKCE and refresh rotation end to end |
 | **2. MCP server** | `/mcp` with the tool set, `resolveCaller` + `authorizeProjectAction` on all routes, attribution columns, Agents button + one-time pop-up + panel (§4.5) | `claude mcp add` → browser consent → tools work; revoke in UI kills access within one request |
 | **3. Device flow + CLI** | `/oauth/device_authorization`, `/device`, `cli/` package, non-MCP skill | `npx @keyzor/cli login` works on Windows, macOS, Linux |
-| **4. Retire `kz_live_` keys** | Stop issuing new keys; banner listing remaining keys with last-used dates; email/notice; disable after 30 days. **Before disabling, check for non-interactive use** (e.g. requests from CI user agents or at deploy-like intervals) and contact those users, since CI has no replacement until v3. | `api_keys` empty or all expired; legacy auth path removed from `resolveCaller` |
+| **4. Retire `kz_live_` keys** ✅ (done 2026-12-03, immediate cutover, see notes) | Stop issuing new keys; banner listing remaining keys with last-used dates; email/notice; disable after 30 days. **Before disabling, check for non-interactive use** (e.g. requests from CI user agents or at deploy-like intervals) and contact those users, since CI has no replacement until v3. | `api_keys` empty or all expired; legacy auth path removed from `resolveCaller` |
 
 ### Implementation notes (Phase 2, 2026-12-02)
 
@@ -415,6 +415,15 @@ Built with `@modelcontextprotocol/sdk` (or Vercel's `mcp-handler` wrapper) as a 
 - **Non-MCP skill** is served at `/hello?format=skill&via=cli`. The MCP skill links to it for agents that can't use MCP.
 - **Credentials file:** `%APPDATA%\keyzor\credentials.json` (Windows) or `$XDG_CONFIG_HOME/keyzor/credentials.json` (default `~/.config/keyzor/`), mode 0600, keyed by server URL. The server used at login becomes the default for later commands.
 - **Publishing:** `.github/workflows/cli-publish.yml` publishes `@keyzor/cli` with provenance via npm trusted publishing when a `cli-v<version>` tag is pushed. `.github/workflows/cli.yml` runs the CLI tests on Linux, macOS and Windows with Node 18 and 22.
+
+
+### Implementation notes (Phase 4, 2026-12-03)
+
+- **Immediate cutover instead of a 30-day notice.** Decided by the owner: no one depends on the old keys, and the point was to make sure agents use the new flow. There was no banner, email or grace period.
+- **`resolveCaller` accepts only sessions and `kzat_` agent tokens.** Any other bearer, including a `kz_live_` key still present in `api_keys`, resolves to no caller.
+- **Retired keys get reconnect instructions, not a bare 401.** `src/middleware.ts` answers any `/api/v1/*` request carrying `Bearer kz_live_…` with `401 {"error": "legacy_api_key_retired", …}` plus `connect_command` (MCP), `cli_login_command` and `fetch_command` (public skill). `/hello` does the same for a header key or the old `?key=` form. `/mcp` keeps its standard OAuth 401. The key is never echoed back.
+- **Removed:** `/api/v1/keys`, key generation and the "Legacy API keys" modal in the dashboard, the legacy-key note in the Agents panel, the key-based v2 skill (`generateKeyzorSkillMarkdown`, `LEGACY_KEY_SKILL_VERSION`), and the `skill_update` notice that pointed key agents to MCP.
+- **The `api_keys` table is left in place** (no code reads it). It can be dropped later; nothing depends on its rows.
 
 ## 10. Build vs. Buy
 

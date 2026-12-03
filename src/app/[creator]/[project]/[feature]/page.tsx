@@ -74,7 +74,6 @@ export default async function FeaturePage(props: FeaturePageProps) {
       creatorSlug={projectData.creatorSlug || creator}
       projectSlug={projectData.slug}
       userUsername={userUsername}
-      defaultApiKey=""
       userEmail={userEmail}
       userName={userName}
       currentUserId={session.user.id}

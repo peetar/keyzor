@@ -6,7 +6,6 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
 import { sql, eq } from "drizzle-orm";
 import * as schema from "./schema";
-import { hashApiKey } from "@/lib/crypto";
 
 type DrizzleInstance = ReturnType<typeof drizzlePglite<typeof schema>>;
 

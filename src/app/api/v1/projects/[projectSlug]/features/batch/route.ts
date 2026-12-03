@@ -25,7 +25,7 @@ export async function POST(
         {
           ok: false,
           error:
-            "Authentication required. Please sign in or provide a valid Bearer API key.",
+            "Authentication required. Sign in, or connect your agent under Agents in KEYZOR (no API keys).",
         },
         { status: 401 }
       );

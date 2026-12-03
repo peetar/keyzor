@@ -14,7 +14,7 @@ export async function GET(
     const caller = await resolveCaller(req);
     if (!caller) {
       return NextResponse.json(
-        { ok: false, error: "Authentication required. Please sign in or provide a valid Bearer API key." },
+        { ok: false, error: "Authentication required. Sign in, or connect your agent under Agents in KEYZOR (no API keys)." },
         { status: 401 }
       );
     }
@@ -59,7 +59,7 @@ export async function POST(
     const caller = await resolveCaller(req);
     if (!caller) {
       return NextResponse.json(
-        { ok: false, error: "Authentication required. Please sign in or provide a valid Bearer API key." },
+        { ok: false, error: "Authentication required. Sign in, or connect your agent under Agents in KEYZOR (no API keys)." },
         { status: 401 }
       );
     }

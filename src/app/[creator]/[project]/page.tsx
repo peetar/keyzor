@@ -59,7 +59,6 @@ export default async function ProjectPage(props: ProjectPageProps) {
       creatorSlug={projectData.creatorSlug || creator}
       projectSlug={projectData.slug}
       userUsername={userUsername}
-      defaultApiKey=""
       userEmail={userEmail}
       userName={userName}
       currentUserId={session.user.id}

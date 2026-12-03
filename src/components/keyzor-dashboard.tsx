@@ -20,7 +20,6 @@ import {
   formatShortDate,
   getStageProgressDotClass,
 } from "./flowchart-gantt-views";
-import { KEYZOR_SKILL_VERSION } from "@/lib/api/skill-version";
 import {
   BarChart3,
   GitCommitHorizontal,
@@ -35,7 +34,6 @@ import {
   Activity,
   X,
   LogOut,
-  KeyRound,
   Sparkles,
   Users,
   Trash2,
@@ -94,7 +92,6 @@ function writeSortCookie(option: TableSortOption, order: "asc" | "desc") {
 interface KeyzorDashboardProps {
   initialProjects: EnrichedProject[];
   initialSelectedProjectId?: string;
-  defaultApiKey: string;
   userEmail: string;
   userName: string;
   userUsername?: string;
@@ -110,7 +107,6 @@ interface KeyzorDashboardProps {
 export function KeyzorDashboard({
   initialProjects,
   initialSelectedProjectId,
-  defaultApiKey,
   userEmail,
   userName,
   userUsername,
@@ -144,7 +140,6 @@ export function KeyzorDashboard({
   const [isLoading, setIsLoading] = useState(false);
 
   // Modals state
-  const [showAgentModal, setShowAgentModal] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
   const [showNewFeatureModal, setShowNewFeatureModal] = useState(false);
   const [showNewProjectModal, setShowNewProjectModal] = useState(false);
@@ -196,11 +191,6 @@ export function KeyzorDashboard({
   // New Project form state
   const [newProjName, setNewProjName] = useState("");
   const [newProjDesc, setNewProjDesc] = useState("");
-
-  // API key generation inside Agent Modal
-  const [activeApiKey, setActiveApiKey] = useState(defaultApiKey);
-  const [activeApiKeyExpiresAt, setActiveApiKeyExpiresAt] = useState<string | null>(null);
-  const [newKeyLabel, setNewKeyLabel] = useState("");
 
   const currentProject =
     projects.find((p) => p.id === selectedProjectId) || projects[0];
@@ -261,26 +251,6 @@ export function KeyzorDashboard({
             f.slug.toLowerCase() === focusedFeatureId.toLowerCase()
         ) || null
       : null;
-
-  // Keys whose agents are still running an older skill (they update themselves on next use).
-  const [outdatedSkillKeyCount, setOutdatedSkillKeyCount] = useState(0);
-  useEffect(() => {
-    if (!showAgentModal) return;
-    let cancelled = false;
-    fetch("/api/v1/keys")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((json) => {
-        if (cancelled || !json?.keys) return;
-        const outdated = (json.keys as Array<{ lastUsedAt: string | null; lastSkillVersion: number | null }>).filter(
-          (k) => k.lastUsedAt && (k.lastSkillVersion ?? 0) < KEYZOR_SKILL_VERSION
-        ).length;
-        setOutdatedSkillKeyCount(outdated);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [showAgentModal]);
 
   const topScrollRef = useRef<HTMLDivElement>(null);
   const tableScrollRef = useRef<HTMLDivElement>(null);
@@ -727,24 +697,6 @@ export function KeyzorDashboard({
     }
   };
 
-  const handleGenerateKey = async () => {
-    const res = await fetch("/api/v1/keys", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: newKeyLabel.trim() || "Coding Agent Skill Key",
-      }),
-    });
-    if (res.ok) {
-      const json = await res.json();
-      if (json.key?.rawKey) {
-        setActiveApiKey(json.key.rawKey);
-        setActiveApiKeyExpiresAt(json.key.expiresAt ?? null);
-        setNewKeyLabel("");
-      }
-    }
-  };
-
   const isOwner = currentProject?.userRole === "owner";
 
   const handleJoinWithCode = async (e: React.FormEvent) => {
@@ -940,7 +892,6 @@ export function KeyzorDashboard({
     ? `${origin}/join?code=${currentProject.inviteCode}`
     : `${origin}/join`;
 
-  const agentOnboardingPrompt = `Save KEYZOR_API_KEY=${activeApiKey} in .env.local (ensure .env.local is gitignored and never write raw API keys into tracked files), then fetch ${origin}/hello?format=skill with the header "Authorization: Bearer $KEYZOR_API_KEY" (read the key from .env.local; never put it in a URL) and save the returned instructions as your KEYZOR skill (SKILL.md). Whenever we brainstorm a new feature, finish a design.md, demo a prototype, or open a PR, ask me: "Would you like to update the KEYZOR flowchart?"`;
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
@@ -1040,7 +991,6 @@ export function KeyzorDashboard({
             {/* Agents button: per-project agent count, one-time pop-up, panel (spec §4.5) */}
             <AgentsButton
               project={agentsButtonProject}
-              onOpenLegacyKeys={() => setShowAgentModal(true)}
             />
 
             {/* Share & Collaborate Button */}
@@ -2200,166 +2150,6 @@ export function KeyzorDashboard({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL 2: Agent Onboarding & GET /hello Skill Modal */}
-      {showAgentModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-2xl w-full p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <div>
-                <span className="text-[11px] font-mono uppercase text-amber-700 font-semibold">
-                  Legacy • being retired
-                </span>
-                <h3 className="text-lg font-bold text-slate-900">
-                  Legacy API keys
-                </h3>
-              </div>
-              <button
-                onClick={() => setShowAgentModal(false)}
-                className="p-1.5 rounded-lg bg-slate-100 text-slate-500 hover:text-slate-800 hover:bg-slate-200 transition"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="space-y-4 text-xs text-slate-600 leading-relaxed">
-              <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-900">
-                <span className="font-semibold">There&rsquo;s a better way now.</span> Use the{" "}
-                <strong>Agents</strong> button to connect Claude Code, Gemini CLI, or Cursor with a browser sign-in: no key to paste, scoped to the projects you pick, and revocable any time. Keys below keep working until they&rsquo;re retired.
-              </div>
-              <p>
-                Connect your AI coding agent (Antigravity, Claude Code, Cursor, etc.) to KEYZOR. The agent will fetch your workspace schema, build its local{" "}
-                <code className="text-emerald-700 font-mono font-semibold">SKILL.md</code>, and proactively ask{" "}
-                <strong className="text-slate-900">
-                  &ldquo;Would you like to update the KEYZOR flowchart?&rdquo;
-                </strong>{" "}
-                whenever you brainstorm a feature, finish a <code className="font-mono">design.md</code>, demo a prototype, or open a PR.
-              </p>
-
-              <Link
-                href="/account/agents"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-800"
-              >
-                Manage connected agents →
-              </Link>
-
-              {outdatedSkillKeyCount > 0 && (
-                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900">
-                  <span className="font-semibold">
-                    {outdatedSkillKeyCount} {outdatedSkillKeyCount === 1 ? "key is" : "keys are"} still in use by an agent.
-                  </span>{" "}
-                  Those agents are being asked to have you switch to the new browser sign-in. Use the Agents button to connect them; the keys keep working until then.
-                </div>
-              )}
-
-              {activeApiKey ? (
-                <>
-                  <div className="p-3.5 rounded-xl bg-emerald-50/60 border border-emerald-200 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-mono uppercase text-emerald-800 font-bold">
-                        1-Click Agent Onboarding Prompt
-                      </span>
-                      <button
-                        onClick={() => copyText(agentOnboardingPrompt, "agent-prompt")}
-                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-xs transition"
-                      >
-                        {copiedId === "agent-prompt" ? (
-                          <>
-                            <Check className="w-3.5 h-3.5" /> Copied!
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3.5 h-3.5" /> Copy Prompt
-                          </>
-                        )}
-                      </button>
-                    </div>
-                    <pre className="text-xs font-mono text-emerald-950 whitespace-pre-wrap break-all bg-white p-3 rounded-lg border border-emerald-200 shadow-2xs">
-                      {agentOnboardingPrompt}
-                    </pre>
-                  </div>
-
-                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-                        <KeyRound className="w-3.5 h-3.5 text-indigo-600" />
-                        <span>Active Agent API Key:</span>
-                        <code className="text-indigo-700 font-mono font-bold break-all">{activeApiKey}</code>
-                      </div>
-                      <button
-                        onClick={() => copyText(activeApiKey, "raw-key")}
-                        className="px-2 py-0.5 rounded bg-white hover:bg-slate-100 border border-slate-300 text-[11px] font-medium text-slate-700 shadow-2xs"
-                      >
-                        {copiedId === "raw-key" ? "Copied Key!" : "Copy Key"}
-                      </button>
-                    </div>
-                    <p className="text-[11px] text-slate-500">
-                      {activeApiKeyExpiresAt
-                        ? `This key expires on ${new Date(activeApiKeyExpiresAt).toLocaleDateString()}. Generate a new one before then.`
-                        : "New keys expire after 90 days."}
-                    </p>
-                    <div className="flex gap-2 pt-1">
-                      <input
-                        type="text"
-                        value={newKeyLabel}
-                        onChange={(e) => setNewKeyLabel(e.target.value)}
-                        placeholder="Label for another key (optional)"
-                        className="flex-1 bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-2xs"
-                      >
-                      </input>
-                      <button
-                        onClick={handleGenerateKey}
-                        className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-xs font-semibold text-slate-700 shadow-2xs"
-                      >
-                        Generate New Key
-                      </button>
-                    </div>
-                  </div>
-                </>
-              ) : (
-                <div className="p-5 rounded-xl bg-indigo-50/60 border border-indigo-200 space-y-3 text-center">
-                  <div className="w-10 h-10 rounded-xl bg-indigo-100 border border-indigo-200 flex items-center justify-center text-indigo-600 mx-auto">
-                    <KeyRound className="w-5 h-5" />
-                  </div>
-                  <div className="space-y-1">
-                    <h4 className="text-sm font-bold text-slate-900">
-                      No API Key Active
-                    </h4>
-                    <p className="text-xs text-slate-600 max-w-md mx-auto">
-                      Generate a secure, random API key to configure your agent and unlock the 1-click onboarding prompt.
-                    </p>
-                  </div>
-                  <button
-                    onClick={handleGenerateKey}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs transition"
-                  >
-                    <Plus className="w-4 h-4 stroke-[2.5]" />
-                    <span>Generate Agent Key</span>
-                  </button>
-                </div>
-              )}
-
-              <div className="flex items-center justify-between pt-2">
-                <a
-                  href="/hello"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 text-indigo-600 hover:underline text-xs font-mono font-semibold"
-                >
-                  Open /hello Interactive Endpoint Page{" "}
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
-                <button
-                  onClick={() => setShowAgentModal(false)}
-                  className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-xs font-semibold text-white shadow-xs"
-                >
-                  Done
-                </button>
-              </div>
-            </div>
           </div>
         </div>
       )}

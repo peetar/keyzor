@@ -77,19 +77,3 @@ export function verifyEncryptedShareToken(
     return null;
   }
 }
-
-export function hashApiKey(rawKey: string): string {
-  return crypto.createHash("sha256").update(rawKey.trim()).digest("hex");
-}
-
-export function generateApiKey(): {
-  rawKey: string;
-  keyHash: string;
-  keyPrefix: string;
-} {
-  const randomPart = crypto.randomBytes(18).toString("base64url");
-  const rawKey = `kz_live_${randomPart}`;
-  const keyHash = hashApiKey(rawKey);
-  const keyPrefix = `${rawKey.slice(0, 12)}...${rawKey.slice(-4)}`;
-  return { rawKey, keyHash, keyPrefix };
-}

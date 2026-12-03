@@ -46,7 +46,6 @@ export default async function HomePage(props: {
       initialSelectedProjectId={searchParams?.project}
       creatorSlug={creatorSlug}
       userUsername={userUsername}
-      defaultApiKey=""
       userEmail={userEmail}
       userName={userName}
       currentUserId={userId}

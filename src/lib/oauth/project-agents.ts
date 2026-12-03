@@ -5,7 +5,7 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { db, ensureDatabaseReady } from "@/db";
 import * as schema from "@/db/schema";
-import { getProjectPermission, listApiKeys } from "@/lib/services/lifecycle-service";
+import { getProjectPermission } from "@/lib/services/lifecycle-service";
 import { listConnectedAgents, type ConnectedAgent } from "@/lib/oauth/service";
 import { OAuthError } from "@/lib/oauth/errors";
 import { PENDING_CONNECT_TTL_MS } from "@/lib/oauth/config";
@@ -23,7 +23,6 @@ export interface ProjectAgentsData {
   project: { id: string; slug: string; name: string };
   agents: ProjectAgent[];
   otherAgents: ConnectedAgent[];
-  legacyKeyCount: number;
   summary: { count: number; staleCount: number; expiringCount: number };
   showNudge: boolean;
 }
@@ -38,9 +37,8 @@ export async function getProjectAgents(userId: string, projectIdOrSlug: string):
   if (!perm.project || !perm.hasAccess) throw new OAuthError("not_found", "Project not found.", 404);
   const project = perm.project;
 
-  const [all, keys, [user]] = await Promise.all([
+  const [all, [user]] = await Promise.all([
     listConnectedAgents(userId),
-    listApiKeys(userId),
     db.select({ seen: schema.users.agentNudgeSeenAt }).from(schema.users).where(eq(schema.users.id, userId)),
   ]);
 
@@ -81,14 +79,10 @@ export async function getProjectAgents(userId: string, projectIdOrSlug: string):
     expiresSoon: new Date(a.expiresAt).getTime() - now < EXPIRY_WARNING_MS,
   }));
 
-  // Revoked keys are deleted, so every remaining unexpired key is live.
-  const legacyKeyCount = keys.filter((k) => !k.expiresAt || k.expiresAt.getTime() > now).length;
-
   return {
     project: { id: project.id, slug: project.slug, name: project.name },
     agents,
     otherAgents,
-    legacyKeyCount,
     summary: {
       count: agents.length,
       staleCount: agents.filter((a) => a.stale).length,

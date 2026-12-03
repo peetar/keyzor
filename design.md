@@ -44,8 +44,8 @@ KEYZOR (`https://keyzor.vercel.app`) is an AI-native project & feature flowchart
    ```
 2. **`session` Callback**:
    Attaches `session.user.id = token.userId`, ensuring server components (`src/app/page.tsx`), server actions, and API routes always have access to the authenticated user ID.
-3. **Personal API Keys**:
-   Users generate API keys linked to their own `userId`. When an API request arrives with `Authorization: Bearer kz_live_...`, the system identifies the calling user and resolves their permissions across projects.
+3. **Agent access (OAuth, no API keys)**:
+   Agents connect through the MCP server (`/mcp`) or the `@keyzor/cli` device flow, and the user approves each connection in the browser with chosen projects and permissions. Requests carry short-lived `kzat_` access tokens tied to that grant. The old `kz_live_` personal API keys were retired on 2026-12-03 (see `docs/plans/KEYZOR_AGENT_AUTH_V2_SPEC.md`).
 
 ---
 

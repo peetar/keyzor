@@ -41,7 +41,7 @@ export async function GET(
           {
             ok: false,
             error:
-              "Authentication required. Provide a Bearer API key, active session, or valid shareToken.",
+              "Authentication required. Sign in, connect your agent under Agents in KEYZOR, or use a valid shareToken.",
           },
           { status: 401 }
         );
