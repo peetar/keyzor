@@ -2,13 +2,16 @@
 
 import React, { useState } from "react";
 import { AlertTriangle, BadgeCheck, Globe, ShieldCheck } from "lucide-react";
-import { submitConsent } from "./actions";
 
 export interface ConsentFormProps {
-  authorizeQuery: string;
+  /** Server action that receives the form. */
+  action: (formData: FormData) => void | Promise<void>;
+  /** Hidden fields that identify the request (authorize query or device code). */
+  hidden: Record<string, string>;
   clientName: string;
   trust: { tier: "unverified" | "domain" | "verified"; label: string };
-  redirectHost: string;
+  /** Line under the client name, e.g. where the code is sent. */
+  destination: React.ReactNode;
   userName: string;
   scopes: Array<{ id: string; description: string; checked: boolean }>;
   projects: Array<{ id: string; name: string; slug: string }>;
@@ -24,8 +27,10 @@ export function ConsentForm(props: ConsentFormProps) {
   const [submitting, setSubmitting] = useState(false);
 
   return (
-    <form action={submitConsent} onSubmit={() => setSubmitting(true)} className="space-y-6">
-      <input type="hidden" name="authorize_query" value={props.authorizeQuery} />
+    <form action={props.action} onSubmit={() => setSubmitting(true)} className="space-y-6">
+      {Object.entries(props.hidden).map(([name, value]) => (
+        <input key={name} type="hidden" name={name} value={value} />
+      ))}
 
       <div className="space-y-2">
         <div className="flex items-center gap-2 flex-wrap">
@@ -47,8 +52,7 @@ export function ConsentForm(props: ConsentFormProps) {
           )}
         </div>
         <p className="text-xs text-slate-500">
-          Sends you back to <code className="font-mono text-slate-700">{props.redirectHost}</code>
-          {props.trust.tier === "unverified" && " (your own computer)"}.
+          {props.destination}
           {props.isReconnect && " You've connected this agent before; your previous settings are filled in."}
         </p>
       </div>

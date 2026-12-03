@@ -3,7 +3,15 @@
  * Pure functions with no server imports: used by the dashboard, /hello and the
  * skill-update notice alike.
  */
-export type AgentClientId = "claude" | "gemini" | "cursor" | "other";
+export type AgentClientId = "claude" | "gemini" | "cursor" | "other" | "cli";
+
+export const DEFAULT_PUBLIC_BASE_URL = "https://keyzor.vercel.app";
+
+/** `npx keyzor login`, plus --url when this deployment isn't the CLI's default server. */
+export function buildCliLoginCommand(baseUrl: string): string {
+  const base = baseUrl.replace(/\/$/, "");
+  return base === DEFAULT_PUBLIC_BASE_URL ? "npx keyzor login" : `npx keyzor login --url ${base}`;
+}
 
 export interface AgentSetupSnippet {
   id: AgentClientId;
@@ -43,6 +51,12 @@ export function buildAgentSetupSnippets(baseUrl: string): AgentSetupSnippet[] {
       label: "Other MCP client",
       snippet: mcpUrl,
       hint: "Add this as a remote (Streamable HTTP) MCP server. Sign-in uses OAuth in your browser; there's no key to paste.",
+    },
+    {
+      id: "cli",
+      label: "No MCP / scripts",
+      snippet: buildCliLoginCommand(baseUrl),
+      hint: "For agents without MCP support, scripts, and remote machines. Run in a terminal, confirm the code in your browser, then run npx keyzor --help to see the commands. Needs Node.js 18+.",
     },
   ];
 }

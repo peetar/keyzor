@@ -35,6 +35,19 @@ export const GRANT_IDLE_MS = 90 * DAY;
 export const GRANT_MAX_AGE_MS = 365 * DAY;
 export const PENDING_CONNECT_TTL_MS = 15 * MINUTE;
 export const CIMD_REFRESH_MS = DAY;
+export const DEVICE_CODE_TTL_MS = 10 * MINUTE;
+export const DEVICE_POLL_INTERVAL_S = 5;
+
+export const DEVICE_CODE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code";
+
+/**
+ * First-party public client used by the `keyzor` CLI. Only first-party
+ * clients may use the device flow: a device-code prompt shows the app name,
+ * and letting arbitrary self-registered apps pick that name would make
+ * "enter this code" phishing easier.
+ */
+export const FIRST_PARTY_CLI_CLIENT_ID = "keyzor-cli";
+export const FIRST_PARTY_CLI_CLIENT_NAME = "keyzor CLI";
 
 export const TOKEN_PREFIX = {
   authCode: "kzac_",

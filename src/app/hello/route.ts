@@ -9,7 +9,7 @@ import {
   KEYZOR_SKILL_VERSION,
   LEGACY_KEY_SKILL_VERSION,
 } from "@/lib/api/skill-version";
-import { generateMcpSkillMarkdown } from "@/lib/mcp/skill";
+import { generateCliSkillMarkdown, generateMcpSkillMarkdown } from "@/lib/mcp/skill";
 import { buildAgentSetupSnippets, getMcpUrl } from "@/lib/mcp/setup";
 
 function getBaseUrl(req: Request): string {
@@ -78,7 +78,9 @@ export async function GET(req: Request) {
 
   // No legacy key: serve the public, secret-free MCP skill (v3).
   if (!apiKey) {
-    const setupMarkdown = generateMcpSkillMarkdown(baseUrl);
+    // ?via=cli serves the variant for agents without MCP support (uses the keyzor CLI).
+    const setupMarkdown =
+      url.searchParams.get("via") === "cli" ? generateCliSkillMarkdown(baseUrl) : generateMcpSkillMarkdown(baseUrl);
 
     if (format === "json" || accept === "application/json") {
       return NextResponse.json(

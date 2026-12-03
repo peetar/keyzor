@@ -1,6 +1,6 @@
 # KEYZOR — Agent Authentication & Configuration v2
 
-**Status:** Phases 0–2 implemented; all open questions decided · **Date:** 2026-12-02 · **Owner:** Peter Trice
+**Status:** Phases 0–3 implemented (CLI not yet published to npm); all open questions decided · **Date:** 2026-12-02 · **Owner:** Peter Trice
 
 ## 1. Problem
 
@@ -404,6 +404,18 @@ Built with `@modelcontextprotocol/sdk` (or Vercel's `mcp-handler` wrapper) as a 
 - **Agents button data is fetched client-side** from `GET /api/v1/projects/:id/agents` rather than server-rendered as `agentSummary`, so it follows project switches on the home view. The button shows a neutral "Agents" label until the data loads.
 - **Skill v3 and legacy keys.** `KEYZOR_SKILL_VERSION` is 3. `/hello` without a key serves the public MCP skill. The legacy key-based skill is pinned at version 2 (`LEGACY_KEY_SKILL_VERSION`), so every legacy-key request carries a notice asking the agent to have the user connect through MCP (at most once per session). Keys keep working until Phase 4.
 
+### Implementation notes (Phase 3, 2026-12-02)
+
+- **The CLI calls the MCP server**, not the REST API. Its tokens have the `/mcp` audience and each command maps to an MCP tool (`keyzor feature advance` → `update_feature`), so the CLI gets every tool and the same permission checks without duplicating REST routes. `keyzor call <tool> --json …` reaches any tool directly.
+- **Device flow is first-party only.** `/oauth/device_authorization` accepts only the `keyzor-cli` client (created on first use, `registration_type = 'first_party'`, verified). Self-registered clients can't start a device prompt, so they can't pick the app name shown next to "enter this code".
+- **One connection per device.** Device approvals always create a new grant (no in-place reconnect), labelled "keyzor CLI (<hostname>)" by default, so a laptop and a build box can be revoked separately.
+- **Logout ends the connection.** Revoking a refresh token at `/oauth/revoke` now also revokes the grant when it has no other live refresh token, so `keyzor logout` (or an MCP client clearing its auth) stops counting as a configured agent.
+- **Rate limits** are fixed-window counters in Postgres (`oauth_rate_limits`, hashed keys, no raw IPs), so they hold across serverless instances: registration 20/hour/IP, token 300/10 min/IP, device authorization 20/10 min/IP, `/device` code lookups 15/10 min per user and 30 per IP. Device polling uses RFC 8628 `slow_down` (+5 s per early poll). Set `KEYZOR_DISABLE_RATE_LIMITS=1` to turn them off locally.
+- **User codes** are 8 consonants (`BCDFGHJKLMNPQRSTVWXZ`, shown `XXXX-XXXX`), stored only as SHA-256 hashes; `verification_uri_complete` pre-fills the code but the user still confirms it on the consent screen.
+- **Non-MCP skill** is served at `/hello?format=skill&via=cli`. The MCP skill links to it for agents that can't use MCP.
+- **Credentials file:** `%APPDATA%\keyzor\credentials.json` (Windows) or `$XDG_CONFIG_HOME/keyzor/credentials.json` (default `~/.config/keyzor/`), mode 0600, keyed by server URL. The server used at login becomes the default for later commands.
+- **Publishing:** `.github/workflows/cli-publish.yml` publishes `@keyzor/cli` then the `keyzor` wrapper with provenance via npm trusted publishing when a `cli-v<version>` tag is pushed. `.github/workflows/cli.yml` runs the CLI tests on Linux, macOS and Windows with Node 18 and 22.
+
 ## 10. Build vs. Buy
 
 | | In-house (recommended) | Hosted (WorkOS AuthKit, Stytch Connected Apps, Auth0) |
@@ -424,7 +436,7 @@ Recommendation: **build in-house**. Keyzor's model (one user, a few scopes, proj
 - [ ] Auth codes single-use and expire in 60 seconds. Replaying a code revokes the tokens it issued.
 - [ ] Refresh token rotation with reuse detection that revokes the whole grant.
 - [ ] Consent POST protected by session + CSRF token; `frame-ancestors 'none'` on consent pages.
-- [ ] Rate limits on `/oauth/register`, `/oauth/token`, device polling (`slow_down`), and `/device` code entry (to stop user-code brute force).
+- [x] Rate limits on `/oauth/register`, `/oauth/token`, device polling (`slow_down`), and `/device` code entry (to stop user-code brute force). *(Phase 3)*
 - [ ] `state` passed through untouched; `iss` returned in the authorization response (RFC 9207).
 - [ ] Agent tokens can never reach `agent-grants`, invites, collaborator, rename, or delete endpoints.
 - [ ] No tokens in logs: redact the `Authorization` header and all `kz*_` prefixes in error logging.

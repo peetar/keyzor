@@ -4,7 +4,7 @@
  */
 import { KEYZOR_BEHAVIOR_RULES_MD } from "@/lib/api/instructional-envelope";
 import { KEYZOR_SKILL_VERSION } from "@/lib/api/skill-version";
-import { buildAgentSetupSnippets, getMcpUrl } from "@/lib/mcp/setup";
+import { buildAgentSetupSnippets, buildCliLoginCommand, getMcpUrl } from "@/lib/mcp/setup";
 
 const TOOL_LIST = [
   ["whoami", "Who you're connected as, your permissions, and which projects you can reach"],
@@ -18,8 +18,78 @@ const TOOL_LIST = [
   ["create_project", "Only if the user agrees and no project matches (needs extra permission)"],
 ];
 
+const CLI_COMMANDS = [
+  ["npx keyzor whoami", "Who you're connected as, your permissions, and which projects you can reach"],
+  ["npx keyzor project list", "Projects you can access, with a feature summary. Run first and match the repo"],
+  ["npx keyzor feature list --project <p>", "Features in one project with the 4 Core Questions"],
+  ["npx keyzor feature get <feature>", "One feature with links and guidance for its current stage"],
+  ['npx keyzor feature create --project <p> --title "…" [--owner … --target-date …]', "New feature flowchart"],
+  ["npx keyzor feature advance|return|complete <feature> [--notes …]", "Move a feature between stages"],
+  ["npx keyzor feature update <feature> [--stage … --owner … --expected-date … --status …]", "Change owner, dates, stage, status"],
+  ["npx keyzor link attach <feature> --label … --url … [--type pr|design_doc|staging]", "Attach a PR, design doc, or staging URL"],
+  ["npx keyzor doc attach ./design.md --feature <feature>", "Host a Markdown doc on KEYZOR and attach it"],
+  ["npx keyzor doc get <doc-id>", "Read a hosted doc"],
+  ["npx keyzor project create <name>", "Only if the user agrees and no project matches (needs extra permission)"],
+  ["npx keyzor call <tool> --json '{…}'", "Call any KEYZOR tool directly (see `npx keyzor tools`)"],
+];
+
+/** Skill variant for agents that can't use MCP: same rules, executed through the keyzor CLI. */
+export function generateCliSkillMarkdown(baseUrl: string): string {
+  const login = buildCliLoginCommand(baseUrl);
+  return `---
+name: keyzor-project-tracker
+description: Proactively track feature flowcharts, stage handoffs (design.md, PRs, prototypes, staging deploys), and the 4 Core Status Questions in KEYZOR through the keyzor CLI. Activate when brainstorming features, finishing design docs, handing work to developers, demoing prototypes, opening PRs, or deploying.
+keyzor_skill_version: ${KEYZOR_SKILL_VERSION}
+---
+
+# KEYZOR — Agent Skill (CLI)
+
+KEYZOR (${baseUrl}) tracks where each feature of the user's software projects stands. You update it with the **keyzor CLI** (\`npx keyzor …\`), acting as the signed-in user, limited to the projects and permissions they approved in their browser. If you can use MCP servers, prefer the MCP skill: \`curl -s "${baseUrl}/hello?format=skill"\`.
+
+This skill contains no secrets. Never ask the user for an API key or token.
+
+## 1. Connection
+
+Run \`npx keyzor whoami\`. If it prints your user and permissions, you're connected. Skip to section 2.
+
+If it reports \`not_logged_in\`, ask the user to run this in their own terminal (one time per machine):
+
+\`\`\`
+${login}
+\`\`\`
+
+It shows a code and opens their browser, where they confirm the code and choose which projects you may update. They can change or revoke it any time under **Agents** in KEYZOR.
+
+**Never read, print, copy, or edit the CLI's credentials file** (\`%APPDATA%\\keyzor\\credentials.json\` or \`~/.config/keyzor/credentials.json\`). The CLI attaches the token itself.
+
+If a command says a project or permission isn't allowed, tell the user and suggest they add it under the **Agents** button on that project. Don't look for workarounds.
+
+## 2. Pick the right project
+
+1. Look at the current workspace: folder name, \`package.json\` name, or \`git remote -v\`.
+2. Run \`npx keyzor project list\` and match it to a project.
+3. Never default to the first project. If nothing matches or it's ambiguous, ask the user.
+
+${KEYZOR_BEHAVIOR_RULES_MD}
+
+## 3. Commands
+
+Output is JSON on stdout; errors exit non-zero with \`{"error": …, "message": …}\`.
+
+| Command | Use for |
+| :--- | :--- |
+${CLI_COMMANDS.map(([c, d]) => `| \`${c}\` | ${d} |`).join("\n")}
+
+Results include \`agent_guidance\`: the 4 Core Questions snapshot, instructions for the current stage, and when to prompt next. Follow it.
+
+## 4. Keeping this skill current
+
+This is KEYZOR skill version ${KEYZOR_SKILL_VERSION} (CLI). To update it, replace this file with the output of \`curl -s "${baseUrl}/hello?format=skill&via=cli"\` (public, no key).
+`;
+}
+
 export function generateMcpSkillMarkdown(baseUrl: string): string {
-  const snippets = buildAgentSetupSnippets(baseUrl);
+  const snippets = buildAgentSetupSnippets(baseUrl).filter((s) => s.id !== "cli");
   const setup = snippets
     .map((s) => `- **${s.label}**: ${s.hint}\n\n  \`\`\`\n  ${s.snippet.split("\n").join("\n  ")}\n  \`\`\``)
     .join("\n");
@@ -43,6 +113,8 @@ If KEYZOR tools (\`whoami\`, \`list_projects\`, …) are available, you're conne
 If they aren't, ask the user to connect you (one time per machine):
 
 ${setup}
+
+If your environment can't use MCP servers at all, use the KEYZOR CLI instead: replace this skill with \`curl -s "${baseUrl}/hello?format=skill&via=cli"\`.
 
 The user approves the connection in KEYZOR and picks which projects you may update. They can change or revoke it any time under **Agents** in KEYZOR.
 

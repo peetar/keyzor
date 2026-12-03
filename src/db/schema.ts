@@ -346,4 +346,15 @@ export const oauthPendingAuthorizations = pgTable("oauth_pending_authorizations"
   status: text("status").notNull().default("pending"), // pending | approved | denied | consumed
   expiresAt: timestamp("expires_at").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+  // Device flow only
+  deviceName: text("device_name"),
+  requestLocation: text("request_location"),
+  pollInterval: integer("poll_interval"),
+  lastPolledAt: timestamp("last_polled_at"),
+});
+
+export const oauthRateLimits = pgTable("oauth_rate_limits", {
+  key: text("key").primaryKey(),
+  windowStart: timestamp("window_start").notNull(),
+  count: integer("count").notNull(),
 });

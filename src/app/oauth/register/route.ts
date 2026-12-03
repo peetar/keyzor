@@ -1,15 +1,17 @@
 import { registerDynamicClient } from "@/lib/oauth/clients";
 import { OAuthError } from "@/lib/oauth/errors";
 import { corsPreflight, oauthErrorResponse, oauthJson } from "@/lib/oauth/http";
+import { RATE_LIMITS, enforceRateLimit, getClientIp } from "@/lib/oauth/rate-limit";
 
 export const dynamic = "force-dynamic";
 
 /**
  * RFC 7591 Dynamic Client Registration. Public clients only, loopback redirect
- * URIs only (spec §4.3). TODO(spec §11): rate limiting needs shared storage.
+ * URIs only (spec §4.3). Rate-limited per IP.
  */
 export async function POST(req: Request) {
   try {
+    await enforceRateLimit(RATE_LIMITS.register, getClientIp(req.headers));
     let body: Record<string, unknown>;
     try {
       body = (await req.json()) as Record<string, unknown>;
