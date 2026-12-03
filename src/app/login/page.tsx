@@ -2,11 +2,17 @@ import React from "react";
 import { auth, signIn, oauthStatus } from "@/auth";
 import { redirect } from "next/navigation";
 import { Github, Globe, ShieldCheck, Lock } from "lucide-react";
+import { sanitizeCallbackUrl } from "@/lib/oauth/config";
 
-export default async function LoginPage() {
+export default async function LoginPage(props: {
+  searchParams?: Promise<{ callbackUrl?: string }>;
+}) {
+  const searchParams = props.searchParams ? await props.searchParams : undefined;
+  // Where to go after sign-in (e.g. back to an agent consent screen). Same-origin paths only.
+  const redirectTo = sanitizeCallbackUrl(searchParams?.callbackUrl);
   const session = await auth();
   if (session?.user?.id) {
-    redirect("/");
+    redirect(redirectTo);
   }
 
   return (
@@ -30,7 +36,7 @@ export default async function LoginPage() {
           <form
             action={async () => {
               "use server";
-              await signIn("github", { redirectTo: "/" });
+              await signIn("github", { redirectTo });
             }}
           >
             <button
@@ -49,7 +55,7 @@ export default async function LoginPage() {
           <form
             action={async () => {
               "use server";
-              await signIn("google", { redirectTo: "/" });
+              await signIn("google", { redirectTo });
             }}
           >
             <button

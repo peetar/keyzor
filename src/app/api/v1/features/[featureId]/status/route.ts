@@ -1,9 +1,6 @@
 import { NextResponse } from "next/server";
-import {
-  getFeatureByIdOrSlug,
-  getProjectPermission,
-  updateFeatureStatus,
-} from "@/lib/services/lifecycle-service";
+import { getFeatureByIdOrSlug, updateFeatureStatus } from "@/lib/services/lifecycle-service";
+import { authorizeProjectRequest } from "@/lib/api/project-access";
 import {
   buildFeatureGuidance,
   formatFeatureMarkdownForAgent,
@@ -23,7 +20,7 @@ async function handleStatusUpdate(
   context: { params: Promise<{ featureId: string }> }
 ) {
   try {
-    const caller = await resolveCaller(req);
+    const caller = await resolveCaller(req, { agentTokens: true });
     if (!caller) {
       return NextResponse.json(
         { ok: false, error: "Authentication required. Please sign in or provide a valid Bearer API key." },
@@ -41,18 +38,13 @@ async function handleStatusUpdate(
       );
     }
 
-    const perm = await getProjectPermission(feature.projectId, caller.userId);
-    if (!perm.hasAccess) {
-      return NextResponse.json(
-        { ok: false, error: "Access denied to the project containing this feature." },
-        { status: 403 }
-      );
-    }
+    const access = await authorizeProjectRequest(caller, feature.projectId, "features:write");
+    if (access.response) return access.response;
 
     const body = await req.json();
 
     const updated = await updateFeatureStatus({
-      featureIdOrSlug: featureId,
+      featureIdOrSlug: feature.id,
       action: body.action,
       stageId: body.stageId,
       stageName: body.stageName || body.stage,

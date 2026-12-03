@@ -83,6 +83,10 @@ export const users = pgTable(
     username: text("username"),
     image: text("image"),
     provider: text("provider").notNull().default("credentials"),
+    // Agent auth v2: one-time Agents pop-up, and the consent screen's project pre-selection hint
+    agentNudgeSeenAt: timestamp("agent_nudge_seen_at"),
+    pendingConnectProjectId: text("pending_connect_project_id"),
+    pendingConnectExpiresAt: timestamp("pending_connect_expires_at"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (t) => [uniqueIndex("users_username_unique_idx").on(t.username)]
@@ -216,6 +220,9 @@ export const activityLogs = pgTable("activity_logs", {
   actorName: text("actor_name").notNull(),
   action: text("action").notNull(),
   details: text("details").notNull().default(""),
+  // Set server-side from the authenticated caller (agent auth v2 §5.3)
+  actorUserId: text("actor_user_id"),
+  grantId: text("grant_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -261,3 +268,82 @@ export const projectAccessRequests = pgTable("project_access_requests", {
   reviewedAt: timestamp("reviewed_at"),
 });
 
+
+// ─── Agent auth v2 (docs/plans/KEYZOR_AGENT_AUTH_V2_SPEC.md §7) ─────────────
+
+// Registered OAuth clients (Dynamic Client Registration or a fetched Client ID Metadata Document)
+export const oauthClients = pgTable("oauth_clients", {
+  id: text("id").primaryKey(), // client_id: random for DCR, the https URL for CIMD
+  clientName: text("client_name").notNull(),
+  redirectUris: jsonb("redirect_uris").$type<string[]>().notNull(),
+  registrationType: text("registration_type").notNull(), // "dcr" | "cimd" | "first_party"
+  verified: boolean("verified").notNull().default(false),
+  metadataFetchedAt: timestamp("metadata_fetched_at"), // CIMD only
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+// A user's approval of one agent install ("Connected agent")
+export const agentGrants = pgTable("agent_grants", {
+  id: text("id").primaryKey(),
+  userId: text("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  clientId: text("client_id")
+    .notNull()
+    .references(() => oauthClients.id, { onDelete: "cascade" }),
+  label: text("label").notNull(),
+  scopes: jsonb("scopes").$type<string[]>().notNull(),
+  allProjects: boolean("all_projects").notNull().default(false),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  lastUsedAt: timestamp("last_used_at"),
+  lastUsedLocation: text("last_used_location"), // coarse "City, Country" only; never raw IPs
+  expiresAt: timestamp("expires_at").notNull(), // consent time + 1 year (hard cap)
+  revokedAt: timestamp("revoked_at"),
+});
+
+export const agentGrantProjects = pgTable(
+  "agent_grant_projects",
+  {
+    grantId: text("grant_id")
+      .notNull()
+      .references(() => agentGrants.id, { onDelete: "cascade" }),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+  },
+  (t) => [uniqueIndex("agent_grant_projects_pk").on(t.grantId, t.projectId)]
+);
+
+// Access + refresh tokens (opaque; only SHA-256 hashes are stored)
+export const agentTokens = pgTable("agent_tokens", {
+  id: text("id").primaryKey(),
+  grantId: text("grant_id")
+    .notNull()
+    .references(() => agentGrants.id, { onDelete: "cascade" }),
+  familyId: text("family_id").notNull(), // the authorization that started this refresh chain
+  tokenType: text("token_type").notNull(), // "access" | "refresh"
+  tokenHash: text("token_hash").notNull().unique(),
+  audience: text("audience").notNull(), // "<base>/mcp" | "<base>/api"
+  expiresAt: timestamp("expires_at").notNull(),
+  usedAt: timestamp("used_at"), // refresh only: set on rotation; presenting it again = reuse
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+// Short-lived pending authorizations (auth codes now; device codes in Phase 3)
+export const oauthPendingAuthorizations = pgTable("oauth_pending_authorizations", {
+  id: text("id").primaryKey(),
+  kind: text("kind").notNull(), // "auth_code" | "device"
+  codeHash: text("code_hash").notNull().unique(),
+  userCode: text("user_code"),
+  clientId: text("client_id")
+    .notNull()
+    .references(() => oauthClients.id, { onDelete: "cascade" }),
+  userId: text("user_id").references(() => users.id, { onDelete: "cascade" }),
+  grantId: text("grant_id").references(() => agentGrants.id, { onDelete: "cascade" }),
+  redirectUri: text("redirect_uri"),
+  codeChallenge: text("code_challenge"),
+  resource: text("resource").notNull(),
+  status: text("status").notNull().default("pending"), // pending | approved | denied | consumed
+  expiresAt: timestamp("expires_at").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});

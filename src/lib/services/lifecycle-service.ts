@@ -1028,6 +1028,8 @@ export async function createProject(input: {
   defaultStages?: schema.StageTemplateItem[];
   actorName?: string;
   actorType?: "agent" | "human";
+  actorUserId?: string | null;
+  grantId?: string | null;
   ownerId?: string;
 }): Promise<EnrichedProject> {
   await ensureDatabaseReady();
@@ -1091,6 +1093,8 @@ export async function createProject(input: {
     projectId: id,
     actorType: input.actorType ?? "agent",
     actorName: input.actorName ?? "Architect",
+    actorUserId: input.actorUserId ?? null,
+    grantId: input.grantId ?? null,
     action: "Created Project",
     details: `Initialized project '${input.name}' (${slug}).`,
   });
@@ -1125,6 +1129,8 @@ export interface CreateFeatureInput {
   links?: FeatureLinkInput[];
   actorName?: string;
   actorType?: "agent" | "human";
+  actorUserId?: string | null;
+  grantId?: string | null;
 }
 
 export async function createFeatureWithFlow(
@@ -1256,6 +1262,8 @@ export async function createFeatureWithFlow(
     featureId,
     actorType: input.actorType ?? "agent",
     actorName: input.actorName ?? "Coding Agent",
+    actorUserId: input.actorUserId ?? null,
+    grantId: input.grantId ?? null,
     action: "Created Feature Flowchart",
     details: `Created '${input.title}' at stage '${stageRows[activeIndex]?.name}' (Status: ${
       isFeatureCompleted ? "completed" : input.status || "active"
@@ -1534,6 +1542,8 @@ export interface UpdateFeatureStatusInput {
   links?: FeatureLinkInput[];
   actorName?: string;
   actorType?: "agent" | "human";
+  actorUserId?: string | null;
+  grantId?: string | null;
 }
 
 export async function updateFeatureStatus(
@@ -1716,6 +1726,8 @@ export async function updateFeatureStatus(
     featureId: feature.id,
     actorType: input.actorType ?? "agent",
     actorName: input.actorName ?? "Coding Agent",
+    actorUserId: input.actorUserId ?? null,
+    grantId: input.grantId ?? null,
     action: actionSummaryParts[0] || "Updated Feature Status",
     details:
       actionSummaryParts.join(" | ") ||

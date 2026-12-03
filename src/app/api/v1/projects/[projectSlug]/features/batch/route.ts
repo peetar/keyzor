@@ -1,8 +1,6 @@
 import { NextResponse } from "next/server";
-import {
-  getProjectPermission,
-  createFeatureWithFlow,
-} from "@/lib/services/lifecycle-service";
+import { createFeatureWithFlow } from "@/lib/services/lifecycle-service";
+import { authorizeProjectRequest } from "@/lib/api/project-access";
 import {
   buildFeatureGuidance,
   respondInstructional,
@@ -21,7 +19,7 @@ export async function POST(
   context: { params: Promise<{ projectSlug: string }> }
 ) {
   try {
-    const caller = await resolveCaller(req);
+    const caller = await resolveCaller(req, { agentTokens: true });
     if (!caller) {
       return NextResponse.json(
         {
@@ -34,19 +32,8 @@ export async function POST(
     }
 
     const { projectSlug } = await context.params;
-    const perm = await getProjectPermission(projectSlug, caller.userId);
-    if (!perm.project) {
-      return NextResponse.json(
-        { ok: false, error: `Project '${projectSlug}' not found.` },
-        { status: 404 }
-      );
-    }
-    if (!perm.hasAccess) {
-      return NextResponse.json(
-        { ok: false, error: `Access denied to project '${projectSlug}'.` },
-        { status: 403 }
-      );
-    }
+    const access = await authorizeProjectRequest(caller, projectSlug, "features:write");
+    if (access.response) return access.response;
 
     const body = await req.json();
     const items = Array.isArray(body) ? body : body?.features;
@@ -79,7 +66,7 @@ export async function POST(
 
     for (const item of items) {
       const feature = await createFeatureWithFlow({
-        projectIdOrSlug: projectSlug,
+        projectIdOrSlug: access.project.id,
         title: item.title,
         slug: item.slug,
         summary: item.summary,
@@ -109,7 +96,7 @@ export async function POST(
       });
     }
 
-    const markdownSummary = `# KEYZOR Batch Feature Creation: ${createdFeatures.length} Feature(s) Created in '${perm.project.name}'\n\n${createdFeatures
+    const markdownSummary = `# KEYZOR Batch Feature Creation: ${createdFeatures.length} Feature(s) Created in '${access.project.name}'\n\n${createdFeatures
       .map(
         (f, idx) =>
           `${idx + 1}. **${f.title}** (\`${f.slug}\` / \`${f.id}\`) — Stage: **${f.fourQuestions.where.stageName}** (${f.fourQuestions.where.percentComplete}% complete) | Owner: ${f.fourQuestions.who}`
@@ -123,7 +110,7 @@ export async function POST(
       },
       {
         protocol: "KEYZOR-Instructional-API/1.0",
-        headline: `Batch created ${createdFeatures.length} feature flowchart(s) in '${perm.project.name}'.`,
+        headline: `Batch created ${createdFeatures.length} feature flowchart(s) in '${access.project.name}'.`,
         proactive_milestone_prompt_rule:
           "Whenever a milestone, design handoff, or deployment is reached for any of these features, proactively ask: 'Would you like me to update the KEYZOR flowchart?'",
         next_recommended_api_calls: [

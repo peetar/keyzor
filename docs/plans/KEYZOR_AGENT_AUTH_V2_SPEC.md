@@ -1,6 +1,6 @@
 # KEYZOR — Agent Authentication & Configuration v2
 
-**Status:** Reviewed; all open questions decided · **Date:** 2026-12-02 · **Owner:** Peter Trice
+**Status:** Phases 0–2 implemented; all open questions decided · **Date:** 2026-12-02 · **Owner:** Peter Trice
 
 ## 1. Problem
 
@@ -396,6 +396,13 @@ Built with `@modelcontextprotocol/sdk` (or Vercel's `mcp-handler` wrapper) as a 
 | **2. MCP server** | `/mcp` with the tool set, `resolveCaller` + `authorizeProjectAction` on all routes, attribution columns, Agents button + one-time pop-up + panel (§4.5) | `claude mcp add` → browser consent → tools work; revoke in UI kills access within one request |
 | **3. Device flow + CLI** | `/oauth/device_authorization`, `/device`, `cli/` package, non-MCP skill | `npx keyzor login` works on Windows, macOS, Linux |
 | **4. Retire `kz_live_` keys** | Stop issuing new keys; banner listing remaining keys with last-used dates; email/notice; disable after 30 days. **Before disabling, check for non-interactive use** (e.g. requests from CI user agents or at deploy-like intervals) and contact those users, since CI has no replacement until v3. | `api_keys` empty or all expired; legacy auth path removed from `resolveCaller` |
+
+### Implementation notes (Phase 2, 2026-12-02)
+
+- **MCP server is hand-rolled**, not `@modelcontextprotocol/sdk`: a stateless Streamable HTTP endpoint (`src/app/mcp/route.ts`, `src/lib/mcp/`) that answers with plain JSON (no SSE, no sessions; `GET` returns 405). That fits Vercel serverless and avoids a dependency. It supports protocol versions 2025-03-26, 2025-06-18 and 2025-11-25.
+- **Agent tokens are opt-in per route.** `resolveCaller(req, { agentTokens: true })` is passed only on agent-facing routes. Every other route (invites, collaborators, renames, keys, user) rejects `kzat_` tokens by default, so a new admin route is safe even if its author forgets about agents. Project responses for agent callers omit invite codes, collaborators and access requests.
+- **Agents button data is fetched client-side** from `GET /api/v1/projects/:id/agents` rather than server-rendered as `agentSummary`, so it follows project switches on the home view. The button shows a neutral "Agents" label until the data loads.
+- **Skill v3 and legacy keys.** `KEYZOR_SKILL_VERSION` is 3. `/hello` without a key serves the public MCP skill. The legacy key-based skill is pinned at version 2 (`LEGACY_KEY_SKILL_VERSION`), so every legacy-key request carries a notice asking the agent to have the user connect through MCP (at most once per session). Keys keep working until Phase 4.
 
 ## 10. Build vs. Buy
 

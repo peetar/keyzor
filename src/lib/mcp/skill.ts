@@ -1,0 +1,71 @@
+/**
+ * The public, secret-free KEYZOR skill (v3). Agents use the MCP server; this file
+ * only teaches when to use it. Served by GET /hello?format=skill.
+ */
+import { KEYZOR_BEHAVIOR_RULES_MD } from "@/lib/api/instructional-envelope";
+import { KEYZOR_SKILL_VERSION } from "@/lib/api/skill-version";
+import { buildAgentSetupSnippets, getMcpUrl } from "@/lib/mcp/setup";
+
+const TOOL_LIST = [
+  ["whoami", "Who you're connected as, your permissions, and which projects you can reach"],
+  ["list_projects", "Projects you can access, with a feature summary. Call first and match the repo"],
+  ["get_project / list_features", "Stages, features, and the 4 Core Questions for one project"],
+  ["get_feature", "One feature with links and guidance for its current stage"],
+  ["create_feature / create_features_batch", "New feature flowcharts"],
+  ["update_feature", "Advance/return stages, change owner or dates, status, notes, links"],
+  ["attach_link", "Attach a PR, design doc, staging URL, or card to a feature"],
+  ["upload_doc / get_doc", "Host a Markdown doc (design.md, plan.md) on KEYZOR, or read one"],
+  ["create_project", "Only if the user agrees and no project matches (needs extra permission)"],
+];
+
+export function generateMcpSkillMarkdown(baseUrl: string): string {
+  const snippets = buildAgentSetupSnippets(baseUrl);
+  const setup = snippets
+    .map((s) => `- **${s.label}**: ${s.hint}\n\n  \`\`\`\n  ${s.snippet.split("\n").join("\n  ")}\n  \`\`\``)
+    .join("\n");
+
+  return `---
+name: keyzor-project-tracker
+description: Proactively track feature flowcharts, stage handoffs (design.md, PRs, prototypes, staging deploys), and the 4 Core Status Questions in KEYZOR through the KEYZOR MCP server. Activate when brainstorming features, finishing design docs, handing work to developers, demoing prototypes, opening PRs, or deploying.
+keyzor_skill_version: ${KEYZOR_SKILL_VERSION}
+---
+
+# KEYZOR — Agent Skill
+
+KEYZOR (${baseUrl}) tracks where each feature of the user's software projects stands. You update it through the **KEYZOR MCP server** at \`${getMcpUrl(baseUrl)}\`, acting as the signed-in user, limited to the projects and permissions they approved in their browser.
+
+This skill contains no secrets. Never ask the user for an API key or token, and never store one.
+
+## 1. Connection
+
+If KEYZOR tools (\`whoami\`, \`list_projects\`, …) are available, you're connected. Skip to section 2.
+
+If they aren't, ask the user to connect you (one time per machine):
+
+${setup}
+
+The user approves the connection in KEYZOR and picks which projects you may update. They can change or revoke it any time under **Agents** in KEYZOR.
+
+If a tool says a project or permission isn't allowed, tell the user and suggest they add it under the **Agents** button on that project. Don't look for workarounds.
+
+## 2. Pick the right project
+
+1. Look at the current workspace: folder name, \`package.json\` name, or \`git remote -v\`.
+2. Call \`list_projects\` and match it to a project.
+3. Never default to the first project. If nothing matches or it's ambiguous, ask the user (or offer \`create_project\` if they have that permission).
+
+${KEYZOR_BEHAVIOR_RULES_MD}
+
+## 3. Tools
+
+| Tool | Use for |
+| :--- | :--- |
+${TOOL_LIST.map(([t, d]) => `| \`${t}\` | ${d} |`).join("\n")}
+
+Tool results include \`agent_guidance\`: the 4 Core Questions snapshot, instructions for the current stage, and when to prompt next. Follow it.
+
+## 4. Keeping this skill current
+
+This is KEYZOR skill version ${KEYZOR_SKILL_VERSION}. To update it, replace this file with the output of \`curl -s "${baseUrl}/hello?format=skill"\` (public, no key).
+`;
+}

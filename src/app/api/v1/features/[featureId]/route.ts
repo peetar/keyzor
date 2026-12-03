@@ -1,8 +1,6 @@
 import { NextResponse } from "next/server";
-import {
-  getFeatureByIdOrSlug,
-  getProjectPermission,
-} from "@/lib/services/lifecycle-service";
+import { getFeatureByIdOrSlug } from "@/lib/services/lifecycle-service";
+import { authorizeProjectRequest } from "@/lib/api/project-access";
 import {
   buildFeatureGuidance,
   formatFeatureMarkdownForAgent,
@@ -25,7 +23,7 @@ export async function GET(
   req: Request,
   context: { params: Promise<{ featureId: string }> }
 ) {
-  const caller = await resolveCaller(req);
+  const caller = await resolveCaller(req, { agentTokens: true });
   if (!caller) {
     return NextResponse.json(
       { ok: false, error: "Authentication required. Please sign in or provide a valid Bearer API key." },
@@ -43,13 +41,8 @@ export async function GET(
     );
   }
 
-  const perm = await getProjectPermission(feature.projectId, caller.userId);
-  if (!perm.hasAccess) {
-    return NextResponse.json(
-      { ok: false, error: "Access denied to the project containing this feature." },
-      { status: 403 }
-    );
-  }
+  const access = await authorizeProjectRequest(caller, feature.projectId, "features:read");
+  if (access.response) return access.response;
 
   const baseUrl = getBaseUrl(req);
   const guidance = buildFeatureGuidance(

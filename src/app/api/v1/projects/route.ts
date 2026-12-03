@@ -5,6 +5,7 @@ import {
 } from "@/lib/services/lifecycle-service";
 import { respondInstructional } from "@/lib/api/instructional-envelope";
 import { resolveCaller, getCallerAttribution } from "@/lib/api/auth-helper";
+import { addProjectToCallerGrant, grantCoversProject, requireScope } from "@/lib/api/project-access";
 
 function getBaseUrl(req: Request): string {
   const url = new URL(req.url);
@@ -14,7 +15,7 @@ function getBaseUrl(req: Request): string {
 }
 
 export async function GET(req: Request) {
-  const caller = await resolveCaller(req);
+  const caller = await resolveCaller(req, { agentTokens: true });
   if (!caller) {
     return NextResponse.json(
       { ok: false, error: "Authentication required. Please sign in or provide a valid Bearer API key." },
@@ -22,8 +23,12 @@ export async function GET(req: Request) {
     );
   }
 
+  const denied = requireScope(caller, "projects:read");
+  if (denied) return denied;
+
   const baseUrl = getBaseUrl(req);
-  const projects = await listProjects(caller.userId);
+  // Agent connections only see the projects their grant covers.
+  const projects = (await listProjects(caller.userId)).filter((p) => grantCoversProject(caller, p.id));
 
   return respondInstructional(
     req,
@@ -72,13 +77,16 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
-    const caller = await resolveCaller(req);
+    const caller = await resolveCaller(req, { agentTokens: true });
     if (!caller) {
       return NextResponse.json(
         { ok: false, error: "Authentication required. Please sign in or provide a valid Bearer API key." },
         { status: 401 }
       );
     }
+
+    const denied = requireScope(caller, "projects:create");
+    if (denied) return denied;
 
     const body = await req.json();
 
@@ -98,6 +106,7 @@ export async function POST(req: Request) {
       ownerId: caller.userId,
       ...getCallerAttribution(caller),
     });
+    await addProjectToCallerGrant(caller, project.id);
 
     return respondInstructional(
       req,
