@@ -7,10 +7,10 @@ export type AgentClientId = "claude" | "gemini" | "cursor" | "other" | "cli";
 
 export const DEFAULT_PUBLIC_BASE_URL = "https://keyzor.vercel.app";
 
-/** `npx keyzor login`, plus --url when this deployment isn't the CLI's default server. */
+/** `npx @keyzor/cli login`, plus --url when this deployment isn't the CLI's default server. */
 export function buildCliLoginCommand(baseUrl: string): string {
   const base = baseUrl.replace(/\/$/, "");
-  return base === DEFAULT_PUBLIC_BASE_URL ? "npx keyzor login" : `npx keyzor login --url ${base}`;
+  return base === DEFAULT_PUBLIC_BASE_URL ? "npx @keyzor/cli login" : `npx @keyzor/cli login --url ${base}`;
 }
 
 export interface AgentSetupSnippet {
@@ -56,7 +56,7 @@ export function buildAgentSetupSnippets(baseUrl: string): AgentSetupSnippet[] {
       id: "cli",
       label: "No MCP / scripts",
       snippet: buildCliLoginCommand(baseUrl),
-      hint: "For agents without MCP support, scripts, and remote machines. Run in a terminal, confirm the code in your browser, then run npx keyzor --help to see the commands. Needs Node.js 18+.",
+      hint: "For agents without MCP support, scripts, and remote machines. Run in a terminal, confirm the code in your browser, then run npx @keyzor/cli --help to see the commands. Needs Node.js 18+.",
     },
   ];
 }

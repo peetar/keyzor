@@ -11,7 +11,7 @@ export const DEFAULT_BASE_URL = "https://keyzor.vercel.app";
 
 const HELP = `keyzor — connect agents and scripts to KEYZOR without API keys
 
-Usage: keyzor <command> [options]
+Usage: npx @keyzor/cli <command> [options]   (or keyzor, if installed globally)
 
 Account
   login [--no-browser] [--device-name NAME]   Sign in through your browser (device code)
@@ -270,7 +270,7 @@ export async function main(argv, { stdout = process.stdout, stderr = process.std
     }
 
     if (!loadCredentials(baseUrl)) {
-      throw new CliError("Not logged in. Ask the user to run `npx keyzor login` in their terminal.", "not_logged_in");
+      throw new CliError("Not logged in. Ask the user to run `npx @keyzor/cli login` in their terminal.", "not_logged_in");
     }
     print(await callTool(baseUrl, plan.tool, plan.args));
     return 0;

@@ -68,7 +68,7 @@ The user does this **once per agent install**, not once per project.
 ### 4.2 Device flow (CLI, scripts, agents without MCP)
 
 ```
-npx keyzor login
+npx @keyzor/cli login
 ```
 
 ```
@@ -374,7 +374,7 @@ Built with `@modelcontextprotocol/sdk` (or Vercel's `mcp-handler` wrapper) as a 
 ### 8.4 `keyzor` CLI
 
 - Lives in `cli/` in this repo. It has zero runtime dependencies (Node ≥ 18 `fetch`).
-- **Distribution (decided 2026-12-02):** the real package is published as **`@keyzor/cli`** under the `@keyzor` npm org (created 2026-12-02), with a `bin` named `keyzor`. A thin unscoped **`keyzor`** package depends on it and re-exports the bin, so users can type `npx keyzor login`. npm may reject the unscoped name at first publish if it's judged too similar to an existing package; if so, `@keyzor/cli` alone is the fallback.
+- **Distribution (decided 2026-12-02):** the real package is published as **`@keyzor/cli`** under the `@keyzor` npm org (created 2026-12-02), with a `bin` named `keyzor`. A thin unscoped **`keyzor`** package depends on it and re-exports the bin, so users can type `npx keyzor login`. npm may reject the unscoped name at first publish if it's judged too similar to an existing package; if so, `@keyzor/cli` alone is the fallback. **Update 2026-12-03:** npm rejected `keyzor` as too similar to `keytar`, so the wrapper was dropped and the command is `npx @keyzor/cli login`. `@keyzor/cli@0.1.0` was published manually to claim the name; later versions go through the workflow.
 - Both packages are published from GitHub Actions with **npm provenance** (trusted publishing), never from a laptop. The npm account uses 2FA.
 - Commands: `login`, `logout`, `whoami`, `project list`, `feature list|get|create|update|advance|return`, `link attach`, `doc attach|get`.
 - Output defaults to JSON (agent-friendly), with `--pretty` for humans.
@@ -383,7 +383,7 @@ Built with `@modelcontextprotocol/sdk` (or Vercel's `mcp-handler` wrapper) as a 
 ### 8.5 `/hello` and the skill file
 
 - `/hello` stops accepting `?key=`. It becomes fully public and returns a generic, secret-free skill: setup command per agent, behavior rules, stage meanings, tool list.
-- The dashboard's **Agent Skill** button becomes the **Agents** button (§4.5). Its **Connect a new agent** section has copyable one-liners per agent (`claude mcp add …`, Cursor `mcp.json` snippet, `npx keyzor login`). None of them contain secrets.
+- The dashboard's **Agent Skill** button becomes the **Agents** button (§4.5). Its **Connect a new agent** section has copyable one-liners per agent (`claude mcp add …`, Cursor `mcp.json` snippet, `npx @keyzor/cli login`). None of them contain secrets.
 - **Skill versioning (built in Phase 0):** skills carry `keyzor_skill_version` and send `X-Keyzor-Skill-Version` on every request. Bearer requests reporting an older version (or none) get a fixed `agent_guidance.skill_update` notice telling the agent to re-fetch its skill and tell the user; `api_keys.last_skill_version` records what each key's agent last reported, and the agent modal shows how many keys are on an outdated skill. **When the MCP server ships, raise `KEYZOR_SKILL_VERSION` to 3** and point the notice at the MCP setup command, so existing key-based agents are told to migrate automatically.
 - The project-specific list currently embedded in the skill (project names/slugs) is dropped. The agent calls `list_projects` at runtime instead.
 
@@ -394,7 +394,7 @@ Built with `@modelcontextprotocol/sdk` (or Vercel's `mcp-handler` wrapper) as a 
 | **0. Hardening** (do first, small) | Remove `/hello?key=`; fail startup in production if `AUTH_SECRET` is missing; stop trusting `body.actorName`; add `expires_at` to `api_keys` (default 90 days for new keys); only a signed-in session may create keys (an API key can no longer mint more keys); reserve new route names | No secret ever in a URL; no hardcoded secret path in prod |
 | **1. Authorization server** | Tables, metadata endpoints, DCR + CIMD, authorize/consent, token, revoke, `/login?callbackUrl`, Connected Agents UI | A test client completes auth-code + PKCE and refresh rotation end to end |
 | **2. MCP server** | `/mcp` with the tool set, `resolveCaller` + `authorizeProjectAction` on all routes, attribution columns, Agents button + one-time pop-up + panel (§4.5) | `claude mcp add` → browser consent → tools work; revoke in UI kills access within one request |
-| **3. Device flow + CLI** | `/oauth/device_authorization`, `/device`, `cli/` package, non-MCP skill | `npx keyzor login` works on Windows, macOS, Linux |
+| **3. Device flow + CLI** | `/oauth/device_authorization`, `/device`, `cli/` package, non-MCP skill | `npx @keyzor/cli login` works on Windows, macOS, Linux |
 | **4. Retire `kz_live_` keys** | Stop issuing new keys; banner listing remaining keys with last-used dates; email/notice; disable after 30 days. **Before disabling, check for non-interactive use** (e.g. requests from CI user agents or at deploy-like intervals) and contact those users, since CI has no replacement until v3. | `api_keys` empty or all expired; legacy auth path removed from `resolveCaller` |
 
 ### Implementation notes (Phase 2, 2026-12-02)
@@ -414,7 +414,7 @@ Built with `@modelcontextprotocol/sdk` (or Vercel's `mcp-handler` wrapper) as a 
 - **User codes** are 8 consonants (`BCDFGHJKLMNPQRSTVWXZ`, shown `XXXX-XXXX`), stored only as SHA-256 hashes; `verification_uri_complete` pre-fills the code but the user still confirms it on the consent screen.
 - **Non-MCP skill** is served at `/hello?format=skill&via=cli`. The MCP skill links to it for agents that can't use MCP.
 - **Credentials file:** `%APPDATA%\keyzor\credentials.json` (Windows) or `$XDG_CONFIG_HOME/keyzor/credentials.json` (default `~/.config/keyzor/`), mode 0600, keyed by server URL. The server used at login becomes the default for later commands.
-- **Publishing:** `.github/workflows/cli-publish.yml` publishes `@keyzor/cli` then the `keyzor` wrapper with provenance via npm trusted publishing when a `cli-v<version>` tag is pushed. `.github/workflows/cli.yml` runs the CLI tests on Linux, macOS and Windows with Node 18 and 22.
+- **Publishing:** `.github/workflows/cli-publish.yml` publishes `@keyzor/cli` with provenance via npm trusted publishing when a `cli-v<version>` tag is pushed. `.github/workflows/cli.yml` runs the CLI tests on Linux, macOS and Windows with Node 18 and 22.
 
 ## 10. Build vs. Buy
 
@@ -449,4 +449,4 @@ Recommendation: **build in-house**. Keyzor's model (one user, a few scopes, proj
 2. ~~**Grant lifetime cap.**~~ **Decided 2026-12-02:** 90 days idle or 1 year hard maximum, with a 14-day expiry warning, last-used location in the panel, and in-place reconnect. See §4.3, §4.5, §6.
 3. ~~**Verified clients.**~~ **Decided 2026-12-02:** tiered trust. Unknown self-registered clients are limited to loopback redirects; metadata-URL clients show their domain; a "verified" badge for known or approved clients. See §4.3.
 4. ~~**Service accounts.**~~ **Decided 2026-12-02:** deferred to v3. See §2 Non-Goals and the Phase 4 note in §9.
-5. ~~**CLI distribution.**~~ **Decided 2026-12-02:** `@keyzor/cli` (real package) plus an unscoped `keyzor` wrapper, published with provenance. The `@keyzor` org is created. See §8.4.
+5. ~~**CLI distribution.**~~ **Decided 2026-12-02:** `@keyzor/cli`, published with provenance (the unscoped `keyzor` wrapper was rejected by npm). The `@keyzor` org is created. See §8.4.

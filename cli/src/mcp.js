@@ -33,7 +33,7 @@ export async function mcpRequest(baseUrl, method, params, { fetchImpl = fetch } 
     res = await post(baseUrl, token, payload, fetchImpl);
   }
   if (res.status === 401) {
-    throw new CliError("KEYZOR rejected this device's credentials. Run `keyzor login` again.", "not_logged_in");
+    throw new CliError("KEYZOR rejected this device's credentials. Run `npx @keyzor/cli login` again.", "not_logged_in");
   }
   let body;
   try {

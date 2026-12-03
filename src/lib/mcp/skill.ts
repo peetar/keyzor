@@ -19,18 +19,18 @@ const TOOL_LIST = [
 ];
 
 const CLI_COMMANDS = [
-  ["npx keyzor whoami", "Who you're connected as, your permissions, and which projects you can reach"],
-  ["npx keyzor project list", "Projects you can access, with a feature summary. Run first and match the repo"],
-  ["npx keyzor feature list --project <p>", "Features in one project with the 4 Core Questions"],
-  ["npx keyzor feature get <feature>", "One feature with links and guidance for its current stage"],
-  ['npx keyzor feature create --project <p> --title "…" [--owner … --target-date …]', "New feature flowchart"],
-  ["npx keyzor feature advance|return|complete <feature> [--notes …]", "Move a feature between stages"],
-  ["npx keyzor feature update <feature> [--stage … --owner … --expected-date … --status …]", "Change owner, dates, stage, status"],
-  ["npx keyzor link attach <feature> --label … --url … [--type pr|design_doc|staging]", "Attach a PR, design doc, or staging URL"],
-  ["npx keyzor doc attach ./design.md --feature <feature>", "Host a Markdown doc on KEYZOR and attach it"],
-  ["npx keyzor doc get <doc-id>", "Read a hosted doc"],
-  ["npx keyzor project create <name>", "Only if the user agrees and no project matches (needs extra permission)"],
-  ["npx keyzor call <tool> --json '{…}'", "Call any KEYZOR tool directly (see `npx keyzor tools`)"],
+  ["npx @keyzor/cli whoami", "Who you're connected as, your permissions, and which projects you can reach"],
+  ["npx @keyzor/cli project list", "Projects you can access, with a feature summary. Run first and match the repo"],
+  ["npx @keyzor/cli feature list --project <p>", "Features in one project with the 4 Core Questions"],
+  ["npx @keyzor/cli feature get <feature>", "One feature with links and guidance for its current stage"],
+  ['npx @keyzor/cli feature create --project <p> --title "…" [--owner … --target-date …]', "New feature flowchart"],
+  ["npx @keyzor/cli feature advance|return|complete <feature> [--notes …]", "Move a feature between stages"],
+  ["npx @keyzor/cli feature update <feature> [--stage … --owner … --expected-date … --status …]", "Change owner, dates, stage, status"],
+  ["npx @keyzor/cli link attach <feature> --label … --url … [--type pr|design_doc|staging]", "Attach a PR, design doc, or staging URL"],
+  ["npx @keyzor/cli doc attach ./design.md --feature <feature>", "Host a Markdown doc on KEYZOR and attach it"],
+  ["npx @keyzor/cli doc get <doc-id>", "Read a hosted doc"],
+  ["npx @keyzor/cli project create <name>", "Only if the user agrees and no project matches (needs extra permission)"],
+  ["npx @keyzor/cli call <tool> --json '{…}'", "Call any KEYZOR tool directly (see `npx @keyzor/cli tools`)"],
 ];
 
 /** Skill variant for agents that can't use MCP: same rules, executed through the keyzor CLI. */
@@ -44,13 +44,13 @@ keyzor_skill_version: ${KEYZOR_SKILL_VERSION}
 
 # KEYZOR — Agent Skill (CLI)
 
-KEYZOR (${baseUrl}) tracks where each feature of the user's software projects stands. You update it with the **keyzor CLI** (\`npx keyzor …\`), acting as the signed-in user, limited to the projects and permissions they approved in their browser. If you can use MCP servers, prefer the MCP skill: \`curl -s "${baseUrl}/hello?format=skill"\`.
+KEYZOR (${baseUrl}) tracks where each feature of the user's software projects stands. You update it with the **keyzor CLI** (\`npx @keyzor/cli …\`), acting as the signed-in user, limited to the projects and permissions they approved in their browser. If you can use MCP servers, prefer the MCP skill: \`curl -s "${baseUrl}/hello?format=skill"\`.
 
 This skill contains no secrets. Never ask the user for an API key or token.
 
 ## 1. Connection
 
-Run \`npx keyzor whoami\`. If it prints your user and permissions, you're connected. Skip to section 2.
+Run \`npx @keyzor/cli whoami\`. If it prints your user and permissions, you're connected. Skip to section 2.
 
 If it reports \`not_logged_in\`, ask the user to run this in their own terminal (one time per machine):
 
@@ -67,7 +67,7 @@ If a command says a project or permission isn't allowed, tell the user and sugge
 ## 2. Pick the right project
 
 1. Look at the current workspace: folder name, \`package.json\` name, or \`git remote -v\`.
-2. Run \`npx keyzor project list\` and match it to a project.
+2. Run \`npx @keyzor/cli project list\` and match it to a project.
 3. Never default to the first project. If nothing matches or it's ambiguous, ask the user.
 
 ${KEYZOR_BEHAVIOR_RULES_MD}
