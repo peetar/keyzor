@@ -1,5 +1,12 @@
 import { NextResponse } from "next/server";
 import { EnrichedFeature, EnrichedProject } from "@/lib/services/lifecycle-service";
+import {
+  buildSkillUpdateNotice,
+  getRequestBaseUrl,
+  KEYZOR_SKILL_VERSION,
+  SKILL_VERSION_HEADER,
+  SkillUpdateNotice,
+} from "@/lib/api/skill-version";
 
 export interface AgentGuidanceBlock {
   protocol: "KEYZOR-Instructional-API/1.0";
@@ -19,6 +26,8 @@ export interface AgentGuidanceBlock {
     endpoint: string;
     example_body?: Record<string, unknown>;
   }>;
+  /** Present only when the calling agent's skill is older than KEYZOR_SKILL_VERSION. */
+  skill_update?: SkillUpdateNotice;
 }
 
 export function buildFeatureGuidance(
@@ -81,7 +90,6 @@ export function buildFeatureGuidance(
                     url: "https://github.com/org/repo/pull/123",
                   },
                 ],
-                actorName: "Coding Agent",
               },
             },
           ]
@@ -104,7 +112,6 @@ export function buildFeatureGuidance(
               linkType: "design_doc",
             },
           ],
-          actorName: "Coding Agent",
         },
       },
       ...(feature.status !== "completed"
@@ -128,7 +135,6 @@ export function buildFeatureGuidance(
                     linkType: "pr",
                   },
                 ],
-                actorName: "Coding Agent",
               },
             },
           ]
@@ -189,6 +195,7 @@ ${linksMd}
 \`\`\`bash
 curl -X PATCH "${guidance.next_recommended_api_calls[0]?.endpoint}" \\
   -H "Authorization: Bearer <YOUR_KEYZOR_API_KEY>" \\
+  -H "${SKILL_VERSION_HEADER}: ${KEYZOR_SKILL_VERSION}" \\
   -H "Content-Type: application/json" \\
   -d '${JSON.stringify(guidance.next_recommended_api_calls[0]?.example_body, null, 2)}'
 \`\`\`
@@ -206,31 +213,44 @@ export function respondInstructional(
   const accept = req.headers.get("accept") || "";
   const format = url.searchParams.get("format");
 
+  // Old skills (no or outdated X-Keyzor-Skill-Version) are told to update themselves.
+  const skillUpdate = buildSkillUpdateNotice(req, getRequestBaseUrl(req));
+  const finalGuidance: AgentGuidanceBlock = skillUpdate
+    ? { ...guidance, skill_update: skillUpdate }
+    : guidance;
+  const headers: Record<string, string> = {
+    "X-Keyzor-Protocol": "KEYZOR-Instructional-API/1.0",
+  };
+  if (skillUpdate) {
+    headers["X-Keyzor-Skill-Update"] = "required";
+  }
+
   if (
     markdownAlternative &&
     (format === "markdown" || accept.includes("text/markdown"))
   ) {
-    return new NextResponse(markdownAlternative, {
+    const markdown = skillUpdate
+      ? [
+          `> **KEYZOR skill update required:** ${skillUpdate.instructions}`,
+          ">",
+          "> " + "`" + skillUpdate.fetch_command + "`",
+          "",
+          markdownAlternative,
+        ].join("\n")
+      : markdownAlternative;
+    return new NextResponse(markdown, {
       status,
-      headers: {
-        "Content-Type": "text/markdown; charset=utf-8",
-        "X-Keyzor-Protocol": "KEYZOR-Instructional-API/1.0",
-      },
+      headers: { ...headers, "Content-Type": "text/markdown; charset=utf-8" },
     });
   }
 
   return NextResponse.json(
     {
       ok: status >= 200 && status < 300,
-      agent_guidance: guidance,
+      agent_guidance: finalGuidance,
       data,
     },
-    {
-      status,
-      headers: {
-        "X-Keyzor-Protocol": "KEYZOR-Instructional-API/1.0",
-      },
-    }
+    { status, headers }
   );
 }
 
@@ -252,6 +272,7 @@ export function generateKeyzorSkillMarkdown(
   return `---
 name: keyzor-project-tracker
 description: Proactively track feature flowcharts, Gantt timelines, stage handoffs (design.md, PRs, prototypes, staging deploys), and the 4 Core Status Questions in KEYZOR. Activate whenever brainstorming new features, finishing architecture docs (design.md), handing work to dev teams, demoing prototypes, opening PRs, or deploying to test/prod.
+keyzor_skill_version: ${KEYZOR_SKILL_VERSION}
 ---
 
 # KEYZOR — AI Agent Skill & Instructional API Guide
@@ -315,11 +336,15 @@ Follow these 5 specific operational triggers:
 
 Your KEYZOR API Key is **user-scoped**: it authenticates your user account and grants access to all projects where you are an Owner or Collaborator.
 
-Read \`KEYZOR_API_KEY\` from your gitignored \`.env.local\` file and pass it in the \`Authorization\` header on all requests:
+Read \`KEYZOR_API_KEY\` from your gitignored \`.env.local\` file and pass it in the \`Authorization\` header on all requests. Never put the key in a URL. Also send the skill version header on every request:
 \`\`\`http
 Authorization: Bearer $KEYZOR_API_KEY
+${SKILL_VERSION_HEADER}: ${KEYZOR_SKILL_VERSION}
 Content-Type: application/json
 \`\`\`
+
+### Keeping This Skill Up to Date
+This is KEYZOR skill version ${KEYZOR_SKILL_VERSION}. If any response contains \`agent_guidance.skill_update\`, your skill is out of date: run its \`fetch_command\`, overwrite this SKILL.md with the response, and tell the user you updated their KEYZOR skill. The request that returned the notice was still processed normally.
 
 ### Multi-Project Workspace Resolution (CRITICAL)
 Because a single user API key can access multiple projects across different codebases, you **MUST** ensure you are reading and updating the project that matches the user's current workspace:
@@ -343,13 +368,15 @@ Every endpoint returns an \`agent_guidance\` envelope telling you the current st
 ### A. List All Accessible Projects & Feature Summaries
 \`\`\`bash
 curl -s "${baseUrl}/api/v1/projects" \\
-  -H "Authorization: Bearer $KEYZOR_API_KEY"
+  -H "Authorization: Bearer $KEYZOR_API_KEY" \\
+  -H "${SKILL_VERSION_HEADER}: ${KEYZOR_SKILL_VERSION}"
 \`\`\`
 
 ### B. Inspect a Specific Project's Features & Stages
 \`\`\`bash
 curl -s "${baseUrl}/api/v1/projects/<projectSlug>" \\
-  -H "Authorization: Bearer $KEYZOR_API_KEY"
+  -H "Authorization: Bearer $KEYZOR_API_KEY" \\
+  -H "${SKILL_VERSION_HEADER}: ${KEYZOR_SKILL_VERSION}"
 \`\`\`
 
 ### C. Create a New Feature Flowchart (or Batch-Create Multiple Features)
@@ -359,6 +386,7 @@ You can also pass optional \`stageName\`, \`status\` (e.g. \`"completed"\`), \`n
 \`\`\`bash
 curl -X POST "${baseUrl}/api/v1/projects/<projectSlug>/features" \\
   -H "Authorization: Bearer $KEYZOR_API_KEY" \\
+  -H "${SKILL_VERSION_HEADER}: ${KEYZOR_SKILL_VERSION}" \\
   -H "Content-Type: application/json" \\
   -d '{
     "title": "Customer Usage Export API",
@@ -375,8 +403,7 @@ curl -X POST "${baseUrl}/api/v1/projects/<projectSlug>/features" \\
         "url": "https://github.com/org/repo/blob/main/spec.md",
         "linkType": "design_doc"
       }
-    ],
-    "actorName": "Coding Agent"
+    ]
   }'
 \`\`\`
 
@@ -385,6 +412,7 @@ To seed a roadmap or create multiple features in a single HTTP request:
 \`\`\`bash
 curl -X POST "${baseUrl}/api/v1/projects/<projectSlug>/features/batch" \\
   -H "Authorization: Bearer $KEYZOR_API_KEY" \\
+  -H "${SKILL_VERSION_HEADER}: ${KEYZOR_SKILL_VERSION}" \\
   -H "Content-Type: application/json" \\
   -d '{
     "features": [
@@ -403,8 +431,7 @@ curl -X POST "${baseUrl}/api/v1/projects/<projectSlug>/features/batch" \\
         "currentOwner": "Released",
         "targetDate": "2026-10-27"
       }
-    ],
-    "actorName": "Coding Agent"
+    ]
   }'
 \`\`\`
 
@@ -418,6 +445,7 @@ Use \`PATCH /api/v1/features/<featureIdOrSlug>/status\` (or alias \`PATCH /api/v
 \`\`\`bash
 curl -X PATCH "${baseUrl}/api/v1/features/<featureSlug>/status" \\
   -H "Authorization: Bearer $KEYZOR_API_KEY" \\
+  -H "${SKILL_VERSION_HEADER}: ${KEYZOR_SKILL_VERSION}" \\
   -H "Content-Type: application/json" \\
   -d '{
     "action": "advance",
@@ -430,8 +458,7 @@ curl -X PATCH "${baseUrl}/api/v1/features/<featureSlug>/status" \\
         "url": "https://github.com/org/repo/blob/main/design.md",
         "linkType": "design_doc"
       }
-    ],
-    "actorName": "Coding Agent"
+    ]
   }'
 \`\`\`
 
@@ -450,8 +477,7 @@ await keyzorRequest('PATCH', '/api/v1/features/<featureSlug>/status', {
     filename: 'design.md',
     linkType: 'design_doc',
     content: fs.readFileSync('design.md', 'utf8')
-  }],
-  actorName: 'Coding Agent'
+  }]
 });
 \`\`\`
 
@@ -461,6 +487,7 @@ To advance a feature to the final stage and mark it 100% complete:
 \`\`\`bash
 curl -X PATCH "${baseUrl}/api/v1/features/<featureSlug>/status" \\
   -H "Authorization: Bearer $KEYZOR_API_KEY" \\
+  -H "${SKILL_VERSION_HEADER}: ${KEYZOR_SKILL_VERSION}" \\
   -H "Content-Type: application/json" \\
   -d '{
     "stageName": "Live in Production",
@@ -473,8 +500,7 @@ curl -X PATCH "${baseUrl}/api/v1/features/<featureSlug>/status" \\
         "url": "https://github.com/org/repo/pull/123",
         "linkType": "pr"
       }
-    ],
-    "actorName": "Coding Agent"
+    ]
   }'
 \`\`\`
 
@@ -506,6 +532,7 @@ function keyzorRequest(method, path, body, apiKey = getKeyzorApiKey()) {
       method,
       headers: {
         'Authorization': \`Bearer \${apiKey}\`,
+        '${SKILL_VERSION_HEADER}': '${KEYZOR_SKILL_VERSION}',
         'Content-Type': 'application/json',
         'Content-Length': Buffer.byteLength(payload)
       }
@@ -547,7 +574,7 @@ To connect your AI coding agent (Antigravity, Cursor, Claude Code) to KEYZOR and
 4. **Query with your valid key**:
    Instruct your agent:
    \`\`\`bash
-   Fetch ${baseUrl}/hello?format=skill&key=<YOUR_AGENT_KEY> and save the returned instructions as your KEYZOR skill (SKILL.md).
+   Save KEYZOR_API_KEY=<YOUR_AGENT_KEY> in your gitignored .env.local, then fetch ${baseUrl}/hello?format=skill with the header "Authorization: Bearer $KEYZOR_API_KEY" and save the returned instructions as your KEYZOR skill (SKILL.md).
    \`\`\`
 
 Once installed with your unique key, your agent will proactively track your feature flowcharts, design.md handoffs, prototype demos, and PRs!

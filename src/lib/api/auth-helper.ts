@@ -1,5 +1,6 @@
 import { auth } from "@/auth";
 import { authenticateAgentRequest } from "@/lib/services/lifecycle-service";
+import { readSkillVersion } from "@/lib/api/skill-version";
 
 export interface ResolvedCaller {
   userId: string;
@@ -19,7 +20,10 @@ export interface ResolvedCaller {
 export async function resolveCaller(req: Request): Promise<ResolvedCaller | null> {
   const authHeader = req.headers.get("authorization");
   if (authHeader) {
-    const agentAuth = await authenticateAgentRequest(authHeader);
+    // Record which skill version this key's agent is running (0 = no version header)
+    const agentAuth = await authenticateAgentRequest(authHeader, {
+      skillVersion: readSkillVersion(req) ?? 0,
+    });
     if (agentAuth.valid && agentAuth.userId) {
       const displayName = agentAuth.userName
         ? `${agentAuth.userName} (${agentAuth.keyName})`
@@ -50,4 +54,20 @@ export async function resolveCaller(req: Request): Promise<ResolvedCaller | null
   }
 
   return null;
+}
+
+/**
+ * Activity-log attribution is always derived from the authenticated caller.
+ * Request bodies may not set actorName/actorType: doing so would let any caller
+ * write any name into a project's audit trail.
+ */
+export function getCallerAttribution(caller: ResolvedCaller): {
+  actorName: string;
+  actorType: "agent" | "human";
+} {
+  const isAgent = caller.authType === "api_key";
+  return {
+    actorName: caller.name || (isAgent ? "Agent" : "Architect"),
+    actorType: isAgent ? "agent" : "human",
+  };
 }

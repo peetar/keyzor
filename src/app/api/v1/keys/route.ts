@@ -21,6 +21,8 @@ export async function GET(req: Request) {
     name: k.name,
     keyPrefix: k.keyPrefix,
     lastUsedAt: k.lastUsedAt,
+    expiresAt: k.expiresAt,
+    lastSkillVersion: k.lastSkillVersion,
     createdAt: k.createdAt,
   }));
   return NextResponse.json({ ok: true, keys: safeKeys });
@@ -33,6 +35,15 @@ export async function POST(req: Request) {
       return NextResponse.json(
         { ok: false, error: "Authentication required. Please sign in or provide a valid Bearer API key." },
         { status: 401 }
+      );
+    }
+
+    // Only a signed-in browser session may mint keys. An API key must not be
+    // able to create further (longer-lived) keys for itself.
+    if (caller.authType !== "session") {
+      return NextResponse.json(
+        { ok: false, error: "API keys can only be created from the KEYZOR dashboard while signed in." },
+        { status: 403 }
       );
     }
 

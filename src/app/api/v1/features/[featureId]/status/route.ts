@@ -9,7 +9,7 @@ import {
   formatFeatureMarkdownForAgent,
   respondInstructional,
 } from "@/lib/api/instructional-envelope";
-import { resolveCaller } from "@/lib/api/auth-helper";
+import { resolveCaller, getCallerAttribution } from "@/lib/api/auth-helper";
 
 function getBaseUrl(req: Request): string {
   const url = new URL(req.url);
@@ -69,8 +69,7 @@ async function handleStatusUpdate(
       actualStartDate: body.actualStartDate,
       actualEndDate: body.actualEndDate,
       links: body.links,
-      actorName: body.actorName || caller.name || (caller.authType === "api_key" ? "Agent" : "Architect"),
-      actorType: body.actorType || (caller.authType === "api_key" ? "agent" : "human"),
+      ...getCallerAttribution(caller),
     });
 
     const baseUrl = getBaseUrl(req);

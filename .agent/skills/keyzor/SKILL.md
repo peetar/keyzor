@@ -119,8 +119,7 @@ curl -X POST "https://keyzor.vercel.app/api/v1/projects/<projectSlug>/features" 
         "url": "https://github.com/org/repo/blob/main/spec.md",
         "linkType": "design_doc"
       }
-    ],
-    "actorName": "Coding Agent"
+    ]
   }'
 ```
 
@@ -147,8 +146,7 @@ curl -X POST "https://keyzor.vercel.app/api/v1/projects/<projectSlug>/features/b
         "currentOwner": "Released",
         "targetDate": "2026-10-27"
       }
-    ],
-    "actorName": "Coding Agent"
+    ]
   }'
 ```
 
@@ -173,8 +171,7 @@ curl -X PATCH "https://keyzor.vercel.app/api/v1/features/<featureSlug>/status" \
         "url": "https://github.com/org/repo/blob/main/design.md",
         "linkType": "design_doc"
       }
-    ],
-    "actorName": "Coding Agent"
+    ]
   }'
 ```
 
@@ -196,8 +193,7 @@ await keyzorRequest('PATCH', '/api/v1/features/<featureSlug>/status', {
       linkType: 'design_doc',
       content: fs.readFileSync('design.md', 'utf8')
     }
-  ],
-  actorName: 'Coding Agent'
+  ]
 });
 
 // Fetch a hosted Markdown doc created by another agent (raw text/markdown)
@@ -222,8 +218,7 @@ curl -X PATCH "https://keyzor.vercel.app/api/v1/features/<featureSlug>/status" \
         "url": "https://github.com/org/repo/pull/123",
         "linkType": "pr"
       }
-    ],
-    "actorName": "Coding Agent"
+    ]
   }'
 ```
 

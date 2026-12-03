@@ -350,6 +350,18 @@ export const RESERVED_USERNAMES = new Set([
   "auth",
   "null",
   "undefined",
+  // Top-level routes that exist today or are planned for agent auth v2
+  // (docs/plans/KEYZOR_AGENT_AUTH_V2_SPEC.md). Usernames share the URL space via [creator].
+  "docs",
+  "oauth",
+  "device",
+  "mcp",
+  "well-known",
+  ".well-known",
+  "connected-agents",
+  "account",
+  "agents",
+  "cli",
 ]);
 
 export async function generateUniqueUsername(
@@ -1728,6 +1740,9 @@ export async function listApiKeys(userId?: string) {
     .orderBy(desc(schema.apiKeys.createdAt));
 }
 
+/** New API keys expire after this many days. Legacy keys (null expiry) are retired separately. */
+export const API_KEY_LIFETIME_DAYS = 90;
+
 export async function createNewApiKey(name: string, userId?: string) {
   await ensureDatabaseReady();
   if (!userId) {
@@ -1735,6 +1750,7 @@ export async function createNewApiKey(name: string, userId?: string) {
   }
   const { rawKey, keyHash, keyPrefix } = generateApiKey();
   const id = `key_${crypto.randomBytes(5).toString("hex")}`;
+  const expiresAt = new Date(Date.now() + API_KEY_LIFETIME_DAYS * 24 * 60 * 60 * 1000);
 
   await db.insert(schema.apiKeys).values({
     id,
@@ -1742,9 +1758,10 @@ export async function createNewApiKey(name: string, userId?: string) {
     name: name.trim() || "Coding Agent Skill Key",
     keyHash,
     keyPrefix,
+    expiresAt,
   });
 
-  return { id, name, rawKey, keyPrefix };
+  return { id, name, rawKey, keyPrefix, expiresAt };
 }
 
 export async function revokeApiKey(keyId: string, userId: string) {
@@ -1761,7 +1778,8 @@ export async function revokeApiKey(keyId: string, userId: string) {
 }
 
 export async function authenticateAgentRequest(
-  authHeader: string | null
+  authHeader: string | null,
+  options: { skillVersion?: number } = {}
 ): Promise<{
   valid: boolean;
   keyName: string;
@@ -1793,9 +1811,18 @@ export async function authenticateAgentRequest(
     return { valid: false, keyName: "Invalid Key" };
   }
 
+  if (found[0].expiresAt && found[0].expiresAt.getTime() <= Date.now()) {
+    return { valid: false, keyName: "Expired Key" };
+  }
+
   await db
     .update(schema.apiKeys)
-    .set({ lastUsedAt: new Date() })
+    .set({
+      lastUsedAt: new Date(),
+      ...(options.skillVersion !== undefined
+        ? { lastSkillVersion: options.skillVersion }
+        : {}),
+    })
     .where(eq(schema.apiKeys.id, found[0].id));
 
   const userRows = await db

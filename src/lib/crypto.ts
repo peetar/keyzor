@@ -1,12 +1,8 @@
 import crypto from "crypto";
-
-const SECRET_SOURCE =
-  process.env.AUTH_SECRET ||
-  process.env.NEXTAUTH_SECRET ||
-  "keyzor-dev-secret-key-change-in-production-32bytes";
+import { getAuthSecret } from "@/lib/auth-secret";
 
 function getAesKey(): Buffer {
-  return crypto.createHash("sha256").update(SECRET_SOURCE).digest();
+  return crypto.createHash("sha256").update(getAuthSecret()).digest();
 }
 
 export interface EncryptedSharePayload {
