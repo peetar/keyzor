@@ -174,17 +174,24 @@ export interface ConsentDefaults {
  * client wins (reconnect); otherwise the 15-minute "connecting from project X"
  * hint; otherwise the user's only project; otherwise nothing selected.
  */
-export async function getConsentDefaults(userId: string, clientId: string): Promise<ConsentDefaults> {
+export async function getConsentDefaults(
+  userId: string,
+  clientId: string,
+  opts: { reconnect?: boolean } = {}
+): Promise<ConsentDefaults> {
   await ensureDatabaseReady();
   const projects = await getAccessibleProjects(userId);
   const accessibleIds = new Set(projects.map((p) => p.id));
 
-  const [existing] = await db
-    .select()
-    .from(schema.agentGrants)
-    .where(and(eq(schema.agentGrants.userId, userId), eq(schema.agentGrants.clientId, clientId)))
-    .orderBy(desc(schema.agentGrants.createdAt))
-    .limit(1);
+  const [existing] =
+    opts.reconnect === false
+      ? []
+      : await db
+          .select()
+          .from(schema.agentGrants)
+          .where(and(eq(schema.agentGrants.userId, userId), eq(schema.agentGrants.clientId, clientId)))
+          .orderBy(desc(schema.agentGrants.createdAt))
+          .limit(1);
 
   if (existing) {
     const rows = await db
@@ -234,11 +241,29 @@ export interface ApproveInput {
  * Records consent: creates or updates (reconnect) the user's grant for this
  * client, issues a single-use auth code, and returns the client redirect URL.
  */
-export async function approveAuthorization(input: ApproveInput): Promise<string> {
-  await ensureDatabaseReady();
-  const { userId, request } = input;
+export interface ConsentChoices {
+  scopes: string[];
+  allProjects: boolean;
+  projectIds: string[];
+  label: string;
+}
 
-  const scopes = Array.from(new Set(input.scopes)).filter((s): s is AgentScope =>
+/**
+ * Validates what the user picked on a consent screen and writes the grant.
+ * `reuseExisting` updates the user's latest grant for this client in place
+ * (spec §4.3 reconnect); the device flow passes false so each CLI install
+ * gets its own connection.
+ */
+export async function saveConsentGrant(input: {
+  userId: string;
+  client: OAuthClient;
+  choices: ConsentChoices;
+  reuseExisting: boolean;
+}): Promise<string> {
+  await ensureDatabaseReady();
+  const { userId, client, choices } = input;
+
+  const scopes = Array.from(new Set(choices.scopes)).filter((s): s is AgentScope =>
     (ALL_AGENT_SCOPES as string[]).includes(s)
   );
   if (scopes.length === 0) {
@@ -246,31 +271,33 @@ export async function approveAuthorization(input: ApproveInput): Promise<string>
   }
 
   const accessible = new Set((await getAccessibleProjects(userId)).map((p) => p.id));
-  const projectIds = input.allProjects
+  const projectIds = choices.allProjects
     ? []
-    : Array.from(new Set(input.projectIds)).filter((id) => accessible.has(id));
-  if (!input.allProjects && projectIds.length === 0) {
+    : Array.from(new Set(choices.projectIds)).filter((id) => accessible.has(id));
+  if (!choices.allProjects && projectIds.length === 0) {
     throw new OAuthError("invalid_request", "Choose at least one project.");
   }
 
-  const label = (input.label || request.client.clientName).replace(/[\u0000-\u001f]/g, "").trim().slice(0, 100) ||
-    request.client.clientName;
+  const label =
+    (choices.label || client.clientName).replace(/[\u0000-\u001f]/g, "").trim().slice(0, 100) || client.clientName;
   const now = new Date();
   const expiresAt = new Date(now.getTime() + GRANT_MAX_AGE_MS);
 
-  const [existing] = await db
-    .select()
-    .from(schema.agentGrants)
-    .where(and(eq(schema.agentGrants.userId, userId), eq(schema.agentGrants.clientId, request.client.id)))
-    .orderBy(desc(schema.agentGrants.createdAt))
-    .limit(1);
+  const [existing] = input.reuseExisting
+    ? await db
+        .select()
+        .from(schema.agentGrants)
+        .where(and(eq(schema.agentGrants.userId, userId), eq(schema.agentGrants.clientId, client.id)))
+        .orderBy(desc(schema.agentGrants.createdAt))
+        .limit(1)
+    : [];
 
   let grantId: string;
   if (existing) {
     grantId = existing.id;
     await db
       .update(schema.agentGrants)
-      .set({ label, scopes, allProjects: input.allProjects, expiresAt, revokedAt: null, lastUsedAt: now })
+      .set({ label, scopes, allProjects: choices.allProjects, expiresAt, revokedAt: null, lastUsedAt: now })
       .where(eq(schema.agentGrants.id, grantId));
     await db.delete(schema.agentGrantProjects).where(eq(schema.agentGrantProjects.grantId, grantId));
   } else {
@@ -278,10 +305,10 @@ export async function approveAuthorization(input: ApproveInput): Promise<string>
     await db.insert(schema.agentGrants).values({
       id: grantId,
       userId,
-      clientId: request.client.id,
+      clientId: client.id,
       label,
       scopes,
-      allProjects: input.allProjects,
+      allProjects: choices.allProjects,
       expiresAt,
     });
   }
@@ -294,6 +321,20 @@ export async function approveAuthorization(input: ApproveInput): Promise<string>
     .update(schema.users)
     .set({ pendingConnectProjectId: null, pendingConnectExpiresAt: null })
     .where(eq(schema.users.id, userId));
+
+  return grantId;
+}
+
+export async function approveAuthorization(input: ApproveInput): Promise<string> {
+  await ensureDatabaseReady();
+  const { userId, request } = input;
+  const grantId = await saveConsentGrant({
+    userId,
+    client: request.client,
+    choices: { scopes: input.scopes, allProjects: input.allProjects, projectIds: input.projectIds, label: input.label },
+    reuseExisting: true,
+  });
+  const now = new Date();
 
   const code = generateOpaqueToken(TOKEN_PREFIX.authCode);
   await db.insert(schema.oauthPendingAuthorizations).values({
@@ -332,7 +373,7 @@ export interface TokenResponse {
   scope: string;
 }
 
-async function issueTokenPair(grant: AgentGrant, familyId: string, audience: string): Promise<TokenResponse> {
+export async function issueTokenPair(grant: AgentGrant, familyId: string, audience: string): Promise<TokenResponse> {
   const now = Date.now();
   const accessToken = generateOpaqueToken(TOKEN_PREFIX.access);
   const refreshToken = generateOpaqueToken(TOKEN_PREFIX.refresh);
@@ -368,7 +409,7 @@ async function issueTokenPair(grant: AgentGrant, familyId: string, audience: str
   };
 }
 
-async function touchGrant(grantId: string, location: string | null) {
+export async function touchGrant(grantId: string, location: string | null) {
   await db
     .update(schema.agentGrants)
     .set({ lastUsedAt: new Date(), ...(location ? { lastUsedLocation: location } : {}) })
@@ -507,6 +548,22 @@ export async function revokeToken(rawToken: string, clientId?: string | null): P
   }
   if (token.tokenType === "refresh") {
     await db.delete(schema.agentTokens).where(eq(schema.agentTokens.familyId, token.familyId));
+    // A client logging out (e.g. `keyzor logout`) ends the connection once no
+    // other session of it remains, so it stops counting as a configured agent.
+    const remaining = await db
+      .select({ id: schema.agentTokens.id })
+      .from(schema.agentTokens)
+      .where(
+        and(
+          eq(schema.agentTokens.grantId, token.grantId),
+          eq(schema.agentTokens.tokenType, "refresh"),
+          isNull(schema.agentTokens.usedAt)
+        )
+      )
+      .limit(1);
+    if (remaining.length === 0) {
+      await revokeGrantInternal(token.grantId);
+    }
   } else {
     await db.delete(schema.agentTokens).where(eq(schema.agentTokens.id, token.id));
   }

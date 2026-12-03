@@ -1,0 +1,35 @@
+{
+  "name": "@keyzor/cli",
+  "version": "0.1.0",
+  "description": "Connect AI agents and scripts to KEYZOR with a browser sign-in. No API keys.",
+  "type": "module",
+  "bin": {
+    "keyzor": "bin/keyzor.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "keyzor",
+    "cli",
+    "agents",
+    "mcp",
+    "oauth"
+  ],
+  "homepage": "https://keyzor.vercel.app/hello",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/peetar/keyzor.git",
+    "directory": "cli"
+  },
+  "license": "UNLICENSED",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}

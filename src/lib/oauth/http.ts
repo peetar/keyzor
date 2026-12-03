@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { ALL_AGENT_SCOPES, getResourceAudiences } from "./config";
+import { ALL_AGENT_SCOPES, DEVICE_CODE_GRANT_TYPE, getResourceAudiences } from "./config";
 import { OAuthError } from "./errors";
+import { RateLimitedError } from "./rate-limit";
 
 /**
  * OAuth endpoints are called by agent programs (and possibly browser-based
@@ -26,6 +27,11 @@ export function oauthJson(body: unknown, status = 200) {
 }
 
 export function oauthErrorResponse(err: unknown) {
+  if (err instanceof RateLimitedError) {
+    const res = oauthJson(err.toJSON(), 429);
+    res.headers.set("Retry-After", String(err.retryAfterS));
+    return res;
+  }
   if (err instanceof OAuthError) return oauthJson(err.toJSON(), err.status);
   console.error("[oauth] unexpected error", err instanceof Error ? err.message : err);
   return oauthJson({ error: "server_error", error_description: "Unexpected server error." }, 500);
@@ -55,9 +61,10 @@ export function buildAuthorizationServerMetadata(baseUrl: string) {
     token_endpoint: `${baseUrl}/oauth/token`,
     registration_endpoint: `${baseUrl}/oauth/register`,
     revocation_endpoint: `${baseUrl}/oauth/revoke`,
+    device_authorization_endpoint: `${baseUrl}/oauth/device_authorization`,
     response_types_supported: ["code"],
     response_modes_supported: ["query"],
-    grant_types_supported: ["authorization_code", "refresh_token"],
+    grant_types_supported: ["authorization_code", "refresh_token", DEVICE_CODE_GRANT_TYPE],
     code_challenge_methods_supported: ["S256"],
     token_endpoint_auth_methods_supported: ["none"],
     revocation_endpoint_auth_methods_supported: ["none"],

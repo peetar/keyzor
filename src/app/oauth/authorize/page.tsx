@@ -6,6 +6,7 @@ import { auth } from "@/auth";
 import { describeClientTrust } from "@/lib/oauth/clients";
 import { getPublicBaseUrlFromHeaders, SCOPE_DESCRIPTIONS, ALL_AGENT_SCOPES } from "@/lib/oauth/config";
 import { getConsentDefaults, validateAuthorizeRequest } from "@/lib/oauth/service";
+import { submitConsent } from "./actions";
 import { ConsentForm } from "./consent-form";
 
 export const dynamic = "force-dynamic";
@@ -65,14 +66,21 @@ export default async function AuthorizePage(props: {
   const { request } = validation;
   const defaults = await getConsentDefaults(session.user.id, request.client.id);
   const checkedScopes = new Set<string>(defaults.scopes ?? request.scopes);
+  const trust = describeClientTrust(request.client);
 
   return (
     <Shell>
       <ConsentForm
-        authorizeQuery={params.toString()}
+        action={submitConsent}
+        hidden={{ authorize_query: params.toString() }}
         clientName={request.client.clientName}
-        trust={describeClientTrust(request.client)}
-        redirectHost={new URL(request.redirectUri).host}
+        trust={trust}
+        destination={
+          <>
+            Sends you back to <code className="font-mono text-slate-700">{new URL(request.redirectUri).host}</code>
+            {trust.tier === "unverified" && " (your own computer)"}.
+          </>
+        }
         userName={session.user.name || session.user.email || "you"}
         scopes={ALL_AGENT_SCOPES.map((id) => ({
           id,

@@ -340,6 +340,33 @@ export async function ensureDatabaseReady(): Promise<void> {
       )
     `);
 
+    // Device flow (spec §4.2, Phase 3)
+    await activeDb.execute(sql`
+      ALTER TABLE oauth_pending_authorizations ADD COLUMN IF NOT EXISTS device_name TEXT;
+    `);
+    await activeDb.execute(sql`
+      ALTER TABLE oauth_pending_authorizations ADD COLUMN IF NOT EXISTS request_location TEXT;
+    `);
+    await activeDb.execute(sql`
+      ALTER TABLE oauth_pending_authorizations ADD COLUMN IF NOT EXISTS poll_interval INTEGER;
+    `);
+    await activeDb.execute(sql`
+      ALTER TABLE oauth_pending_authorizations ADD COLUMN IF NOT EXISTS last_polled_at TIMESTAMP;
+    `);
+    await activeDb.execute(sql`
+      CREATE UNIQUE INDEX IF NOT EXISTS oauth_pending_user_code_idx
+        ON oauth_pending_authorizations (user_code) WHERE user_code IS NOT NULL;
+    `);
+
+    // Fixed-window rate limits for OAuth endpoints (serverless-safe, spec §10)
+    await activeDb.execute(sql`
+      CREATE TABLE IF NOT EXISTS oauth_rate_limits (
+        key TEXT PRIMARY KEY,
+        window_start TIMESTAMP NOT NULL,
+        count INTEGER NOT NULL
+      )
+    `);
+
     // Migrations for username column & per-owner project slug uniqueness
     try {
       await activeDb.execute(sql`
