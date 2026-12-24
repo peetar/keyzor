@@ -366,6 +366,43 @@ export async function ensureDatabaseReady(): Promise<void> {
       )
     `);
 
+    // ─── Personal lists (docs/plans/KEYZOR_PERSONAL_LISTS_SPEC.md §3) ───
+    await activeDb.execute(sql`
+      ALTER TABLE projects ADD COLUMN IF NOT EXISTS type TEXT NOT NULL DEFAULT 'software';
+    `);
+    await activeDb.execute(sql`
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS timezone TEXT;
+    `);
+    await activeDb.execute(sql`
+      CREATE TABLE IF NOT EXISTS items (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL DEFAULT 'todo',
+        parent_id TEXT REFERENCES items(id) ON DELETE SET NULL,
+        title TEXT NOT NULL,
+        notes TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'open',
+        priority TEXT NOT NULL DEFAULT 'normal',
+        area TEXT,
+        effort TEXT,
+        surface_on TEXT,
+        due_on TEXT,
+        repeat JSONB,
+        links JSONB NOT NULL DEFAULT '[]'::jsonb,
+        last_completed_at TIMESTAMP,
+        completed_by TEXT,
+        created_by TEXT NOT NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+      )
+    `);
+    await activeDb.execute(sql`
+      CREATE INDEX IF NOT EXISTS items_project_status_idx ON items (project_id, status);
+    `);
+    await activeDb.execute(sql`
+      ALTER TABLE activity_logs ADD COLUMN IF NOT EXISTS item_id TEXT REFERENCES items(id) ON DELETE CASCADE;
+    `);
+
     // Migrations for username column & per-owner project slug uniqueness
     try {
       await activeDb.execute(sql`

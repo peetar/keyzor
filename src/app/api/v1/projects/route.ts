@@ -37,6 +37,7 @@ export async function GET(req: Request) {
         id: p.id,
         slug: p.slug,
         name: p.name,
+        type: p.type,
         description: p.description,
         feature_count: p.features.length,
         features_overview: p.features.map((f) => ({
@@ -97,11 +98,19 @@ export async function POST(req: Request) {
       );
     }
 
+    if (body.type !== undefined && body.type !== "software" && body.type !== "personal") {
+      return NextResponse.json(
+        { ok: false, error: "Field 'type' must be 'software' or 'personal'." },
+        { status: 400 }
+      );
+    }
+
     const baseUrl = getBaseUrl(req);
     const project = await createProject({
       name: body.name,
       description: body.description,
       slug: body.slug,
+      type: body.type,
       defaultStages: body.defaultStages,
       ownerId: caller.userId,
       ...getCallerAttribution(caller),

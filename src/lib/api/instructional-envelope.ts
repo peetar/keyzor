@@ -227,7 +227,21 @@ export function respondInstructional(
   );
 }
 
-/** The 4 Core Questions and the 5 proactive triggers. Shared by the legacy skill, the MCP skill, and the MCP server instructions. */
+/** How agents work with personal lists. Shared by the skills and the MCP server instructions. */
+export const KEYZOR_PERSONAL_RULES_MD = `## Personal lists
+
+A project of type \`personal\` is the user's own list of to-dos, reminders, and long-term goals. It is not software work: it has no flowchart, stages, owners, or milestones, and the software rules don't apply to it.
+
+- **Any folder**: use the list whenever the user asks, whatever repository you're in. There's nothing to match.
+- **Adding**: when the user asks you to remember, track, or add something, add it with \`add_items\` and confirm in one line with any dates. Don't ask permission first.
+- **Offering**: when the user mentions a future obligation in passing (a warranty, a renewal, "we should really…"), offer to add it.
+- **Dates**: work out real dates yourself and say what they are. For anything that expires, set \`due_on\` to the deadline and \`surface_on\` early enough to act. For example, a free tune-up within a year of purchase surfaces at 11 months and is due at 12.
+- **"What should I work on?"**: call \`what_now\`, then suggest one to three things and say why.
+- **Finishing**: when the user says they did something, find it with \`list_items\` and call \`complete_item\`. If several items could match, ask which.
+- **Privacy**: never put personal items in commits, pull requests, code, or shared documents, and don't bring them up unasked during unrelated work.
+`;
+
+/** The 4 Core Questions and the 5 proactive triggers for software projects. Shared by the legacy skill, the MCP skill, and the MCP server instructions. */
 export const KEYZOR_BEHAVIOR_RULES_MD = `## Core Philosophy: The 4 Questions & Proactive Milestone Prompts
 
 KEYZOR is intentionally **not** a bloated ticket tracker. It exists to answer **4 Core Questions** for every feature at a glance:

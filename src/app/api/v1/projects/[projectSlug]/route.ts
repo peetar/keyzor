@@ -105,7 +105,8 @@ export async function PATCH(
       );
     }
 
-    const updated = await updateProjectShareSettings(projectSlug, {
+    // Use the authorized project's id: a slug alone can match another user's project.
+    const updated = await updateProjectShareSettings(perm.project.id, {
       shareEnabled: body.shareEnabled,
       rotateToken: body.rotateToken,
     });

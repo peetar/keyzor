@@ -1,12 +1,15 @@
 /**
- * The public, secret-free KEYZOR skill (v3). Agents use the MCP server; this file
+ * The public, secret-free KEYZOR skill. Agents use the MCP server; this file
  * only teaches when to use it. Served by GET /hello?format=skill.
  */
-import { KEYZOR_BEHAVIOR_RULES_MD } from "@/lib/api/instructional-envelope";
+import { KEYZOR_BEHAVIOR_RULES_MD, KEYZOR_PERSONAL_RULES_MD } from "@/lib/api/instructional-envelope";
 import { KEYZOR_SKILL_VERSION } from "@/lib/api/skill-version";
 import { buildAgentSetupSnippets, buildCliLoginCommand, getMcpUrl } from "@/lib/mcp/setup";
 
 const TOOL_LIST = [
+  ["what_now", "\"What should I work on today?\" from the personal list"],
+  ["add_items / list_items", "Add to, search, or browse the personal list"],
+  ["update_item / complete_item", "Edit, start, snooze, drop, or finish a personal item"],
   ["whoami", "Who you're connected as, your permissions, and which projects you can reach"],
   ["list_projects", "Projects you can access, with a feature summary. Call first and match the repo"],
   ["get_project / list_features", "Stages, features, and the 4 Core Questions for one project"],
@@ -19,6 +22,11 @@ const TOOL_LIST = [
 ];
 
 const CLI_COMMANDS = [
+  ["npx @keyzor/cli call what_now", "\"What should I work on today?\" from the personal list"],
+  [`npx @keyzor/cli call add_items --json '{"items":[{"title":"…","surface_on":"YYYY-MM-DD"}]}'`, "Add to the personal list"],
+  [`npx @keyzor/cli call list_items --json '{"text":"…"}'`, "Search or browse the personal list"],
+  [`npx @keyzor/cli call update_item --json '{"item":"item_…","status":"active"}'`, "Edit, start, snooze, or drop a personal item"],
+  [`npx @keyzor/cli call complete_item --json '{"item":"item_…"}'`, "Finish a personal item"],
   ["npx @keyzor/cli whoami", "Who you're connected as, your permissions, and which projects you can reach"],
   ["npx @keyzor/cli project list", "Projects you can access, with a feature summary. Run first and match the repo"],
   ["npx @keyzor/cli feature list --project <p>", "Features in one project with the 4 Core Questions"],
@@ -38,13 +46,13 @@ export function generateCliSkillMarkdown(baseUrl: string): string {
   const login = buildCliLoginCommand(baseUrl);
   return `---
 name: keyzor-project-tracker
-description: Proactively track feature flowcharts, stage handoffs (design.md, PRs, prototypes, staging deploys), and the 4 Core Status Questions in KEYZOR through the keyzor CLI. Activate when brainstorming features, finishing design docs, handing work to developers, demoing prototypes, opening PRs, or deploying.
+description: Remember to-dos, reminders, and long-term goals on the user's personal KEYZOR list, and answer "what should I work on today?". Also proactively track feature flowcharts, stage handoffs (design.md, PRs, prototypes, staging deploys), and the 4 Core Status Questions in KEYZOR through the keyzor CLI. Activate when the user asks to remember, add, or finish something, mentions a future obligation, or is brainstorming features, finishing design docs, handing work to developers, demoing prototypes, opening PRs, or deploying.
 keyzor_skill_version: ${KEYZOR_SKILL_VERSION}
 ---
 
 # KEYZOR — Agent Skill (CLI)
 
-KEYZOR (${baseUrl}) tracks where each feature of the user's software projects stands. You update it with the **keyzor CLI** (\`npx @keyzor/cli …\`), acting as the signed-in user, limited to the projects and permissions they approved in their browser. If you can use MCP servers, prefer the MCP skill: \`curl -s "${baseUrl}/hello?format=skill"\`.
+KEYZOR (${baseUrl}) keeps the user's personal to-do list and tracks where each feature of their software projects stands. You update it with the **keyzor CLI** (\`npx @keyzor/cli …\`), acting as the signed-in user, limited to the projects and permissions they approved in their browser. If you can use MCP servers, prefer the MCP skill: \`curl -s "${baseUrl}/hello?format=skill"\`.
 
 This skill contains no secrets. Never ask the user for an API key or token.
 
@@ -64,7 +72,8 @@ It shows a code and opens their browser, where they confirm the code and choose 
 
 If a command says a project or permission isn't allowed, tell the user and suggest they add it under the **Agents** button on that project. Don't look for workarounds.
 
-## 2. Pick the right project
+${KEYZOR_PERSONAL_RULES_MD}
+## 2. Pick the right software project
 
 1. Look at the current workspace: folder name, \`package.json\` name, or \`git remote -v\`.
 2. Run \`npx @keyzor/cli project list\` and match it to a project.
@@ -96,13 +105,13 @@ export function generateMcpSkillMarkdown(baseUrl: string): string {
 
   return `---
 name: keyzor-project-tracker
-description: Proactively track feature flowcharts, stage handoffs (design.md, PRs, prototypes, staging deploys), and the 4 Core Status Questions in KEYZOR through the KEYZOR MCP server. Activate when brainstorming features, finishing design docs, handing work to developers, demoing prototypes, opening PRs, or deploying.
+description: Remember to-dos, reminders, and long-term goals on the user's personal KEYZOR list, and answer "what should I work on today?". Also proactively track feature flowcharts, stage handoffs (design.md, PRs, prototypes, staging deploys), and the 4 Core Status Questions in KEYZOR through the KEYZOR MCP server. Activate when the user asks to remember, add, or finish something, mentions a future obligation, or is brainstorming features, finishing design docs, handing work to developers, demoing prototypes, opening PRs, or deploying.
 keyzor_skill_version: ${KEYZOR_SKILL_VERSION}
 ---
 
 # KEYZOR — Agent Skill
 
-KEYZOR (${baseUrl}) tracks where each feature of the user's software projects stands. You update it through the **KEYZOR MCP server** at \`${getMcpUrl(baseUrl)}\`, acting as the signed-in user, limited to the projects and permissions they approved in their browser.
+KEYZOR (${baseUrl}) keeps the user's personal to-do list and tracks where each feature of their software projects stands. You update it through the **KEYZOR MCP server** at \`${getMcpUrl(baseUrl)}\`, acting as the signed-in user, limited to the projects and permissions they approved in their browser.
 
 This skill contains no secrets. Never ask the user for an API key or token, and never store one.
 
@@ -120,7 +129,8 @@ The user approves the connection in KEYZOR and picks which projects you may upda
 
 If a tool says a project or permission isn't allowed, tell the user and suggest they add it under the **Agents** button on that project. Don't look for workarounds.
 
-## 2. Pick the right project
+${KEYZOR_PERSONAL_RULES_MD}
+## 2. Pick the right software project
 
 1. Look at the current workspace: folder name, \`package.json\` name, or \`git remote -v\`.
 2. Call \`list_projects\` and match it to a project.

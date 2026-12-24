@@ -191,6 +191,23 @@ export function KeyzorDashboard({
   // New Project form state
   const [newProjName, setNewProjName] = useState("");
   const [newProjDesc, setNewProjDesc] = useState("");
+  const [newProjType, setNewProjType] = useState<"software" | "personal">("software");
+  // Agents allowed on "all current and future projects" get a new personal list automatically.
+  const [allProjectAgents, setAllProjectAgents] = useState<string[]>([]);
+  useEffect(() => {
+    if (!showNewProjectModal || newProjType !== "personal") return;
+    let cancelled = false;
+    fetch("/api/v1/agent-grants", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : { agents: [] }))
+      .then((json: { agents?: Array<{ label: string; allProjects: boolean; active: boolean }> }) => {
+        if (cancelled) return;
+        setAllProjectAgents((json.agents ?? []).filter((a) => a.active && a.allProjects).map((a) => a.label));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [showNewProjectModal, newProjType]);
 
   const currentProject =
     projects.find((p) => p.id === selectedProjectId) || projects[0];
@@ -655,6 +672,7 @@ export function KeyzorDashboard({
         body: JSON.stringify({
           name: newProjName.trim(),
           description: newProjDesc.trim(),
+          type: newProjType,
           actorName: userName,
           actorType: "human",
         }),
@@ -666,6 +684,7 @@ export function KeyzorDashboard({
       }
       setNewProjName("");
       setNewProjDesc("");
+      setNewProjType("software");
       setShowNewProjectModal(false);
       const createdProj = json.data?.project;
       if (createdProj) {
@@ -1163,7 +1182,9 @@ export function KeyzorDashboard({
                         <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-600">
                           <div className="flex items-center gap-3">
                             <span className="font-semibold text-slate-800">
-                              {p.features.length} feature{p.features.length === 1 ? "" : "s"}
+                              {p.type === "personal"
+                                ? "Personal list"
+                                : `${p.features.length} feature${p.features.length === 1 ? "" : "s"}`}
                             </span>
                             {completedCount > 0 && (
                               <span className="text-emerald-600 font-medium">
@@ -1172,7 +1193,7 @@ export function KeyzorDashboard({
                             )}
                           </div>
                           <span className="text-indigo-600 font-semibold group-hover:translate-x-0.5 transition-transform inline-flex items-center gap-1 text-xs">
-                            View Flowchart →
+                            {p.type === "personal" ? "View List" : "View Flowchart"} →
                           </span>
                         </div>
                       </Link>
@@ -2758,6 +2779,43 @@ export function KeyzorDashboard({
               </button>
             </div>
             <form onSubmit={handleCreateProject} className="space-y-3.5">
+              <fieldset>
+                <legend className="block text-xs font-mono uppercase text-slate-600 font-semibold mb-1">Type</legend>
+                <div className="grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      ["software", "Software project", "Feature flowcharts and timelines"],
+                      ["personal", "Personal list", "To-dos, reminders, and goals"],
+                    ] as const
+                  ).map(([value, label, hint]) => (
+                    <label
+                      key={value}
+                      className={`cursor-pointer rounded-lg border p-3 focus-within:ring-2 focus-within:ring-indigo-500 ${
+                        newProjType === value ? "border-indigo-500 bg-indigo-50" : "border-slate-300 bg-white hover:bg-slate-50"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="project_type"
+                        value={value}
+                        checked={newProjType === value}
+                        onChange={() => setNewProjType(value)}
+                        className="sr-only"
+                      />
+                      <span className="block text-sm font-semibold text-slate-900">{label}</span>
+                      <span className="block text-xs text-slate-600">{hint}</span>
+                    </label>
+                  ))}
+                </div>
+                {newProjType === "personal" && (
+                  <p className="text-xs text-slate-600 mt-2">
+                    Private to you, with no public share link.{" "}
+                    {allProjectAgents.length > 0
+                      ? `These agents can use all your projects, so they'll have access right away: ${allProjectAgents.join(", ")}.`
+                      : "Give each agent access with the Agents button on the list."}
+                  </p>
+                )}
+              </fieldset>
               <div>
                 <label className="block text-xs font-mono uppercase text-slate-600 font-semibold mb-1">
                   Project Name *
@@ -2767,7 +2825,7 @@ export function KeyzorDashboard({
                   required
                   value={newProjName}
                   onChange={(e) => setNewProjName(e.target.value)}
-                  placeholder="e.g. Mobile App v3 Rebuild"
+                  placeholder={newProjType === "personal" ? "e.g. Personal" : "e.g. Mobile App v3 Rebuild"}
                   className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-2xs"
                 />
               </div>
@@ -2779,7 +2837,7 @@ export function KeyzorDashboard({
                   rows={2}
                   value={newProjDesc}
                   onChange={(e) => setNewProjDesc(e.target.value)}
-                  placeholder="High-level architectural goals..."
+                  placeholder={newProjType === "personal" ? "Optional" : "High-level architectural goals..."}
                   className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-2xs"
                 />
               </div>

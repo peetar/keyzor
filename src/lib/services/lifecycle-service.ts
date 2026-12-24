@@ -148,6 +148,7 @@ export interface EnrichedProject {
   slug: string;
   name: string;
   description: string;
+  type: schema.ProjectType;
   shareEnabled: boolean;
   encryptedShareToken: string;
   inviteCode?: string;
@@ -617,44 +618,54 @@ export async function getProjectByCreatorAndSlug(
   return getProjectByIdOrSlug(matchedProject.id, forUserId);
 }
 
+/**
+ * Resolves a project reference. Slugs are only unique per owner, so a slug is
+ * matched against the user's own projects, then ones they collaborate on, and
+ * only then anyone's. That last step never matches a personal list, so a slug
+ * like "personal" can't point a stranger at someone else's list.
+ */
+async function findProjectRow(
+  idOrSlug: string,
+  forUserId?: string
+): Promise<typeof schema.projects.$inferSelect | null> {
+  const [byId] = await db
+    .select()
+    .from(schema.projects)
+    .where(eq(schema.projects.id, idOrSlug));
+  if (byId) return byId;
+
+  const bySlug = await db
+    .select()
+    .from(schema.projects)
+    .where(eq(schema.projects.slug, idOrSlug))
+    .orderBy(asc(schema.projects.createdAt));
+  if (bySlug.length === 0) return null;
+
+  if (forUserId) {
+    const owned = bySlug.find((p) => p.ownerId === forUserId);
+    if (owned) return owned;
+    const memberships = await db
+      .select({ projectId: schema.projectCollaborators.projectId })
+      .from(schema.projectCollaborators)
+      .where(
+        and(
+          eq(schema.projectCollaborators.userId, forUserId),
+          inArray(schema.projectCollaborators.projectId, bySlug.map((p) => p.id))
+        )
+      );
+    const joined = bySlug.find((p) => memberships.some((m) => m.projectId === p.id));
+    if (joined) return joined;
+  }
+
+  return bySlug.find((p) => p.type !== "personal") ?? null;
+}
+
 export async function getProjectByIdOrSlug(
   idOrSlug: string,
   forUserId?: string
 ): Promise<EnrichedProject | null> {
   await ensureDatabaseReady();
-  let project: typeof schema.projects.$inferSelect | undefined;
-
-  if (forUserId) {
-    const userOwned = await db
-      .select()
-      .from(schema.projects)
-      .where(
-        and(
-          eq(schema.projects.ownerId, forUserId),
-          eq(schema.projects.slug, idOrSlug)
-        )
-      );
-    if (userOwned.length > 0) {
-      project = userOwned[0];
-    }
-  }
-
-  if (!project) {
-    const rows = await db
-      .select()
-      .from(schema.projects)
-      .where(eq(schema.projects.slug, idOrSlug));
-
-    project =
-      rows[0] ??
-      (
-        await db
-          .select()
-          .from(schema.projects)
-          .where(eq(schema.projects.id, idOrSlug))
-      )[0];
-  }
-
+  const project = await findProjectRow(idOrSlug, forUserId);
   if (!project) return null;
 
   const projectFeatures = await db
@@ -817,6 +828,7 @@ export async function getProjectByIdOrSlug(
     slug: project.slug,
     name: project.name,
     description: project.description,
+    type: project.type,
     shareEnabled: project.shareEnabled,
     encryptedShareToken: createEncryptedShareToken(
       project.id,
@@ -855,7 +867,7 @@ export async function getProjectByEncryptedShareToken(
 
   const project = rows[0];
   if (!project) return null;
-  if (!project.shareEnabled) return null;
+  if (!project.shareEnabled || project.type === "personal") return null;
   if (project.shareVersion !== payload.shareVersion) return null;
 
   return getProjectByIdOrSlug(project.id);
@@ -875,6 +887,9 @@ export async function updateProjectShareSettings(
     .where(eq(schema.projects.id, project.id));
   const current = rows[0];
   if (!current) return null;
+  if (current.type === "personal") {
+    throw new Error("Personal lists don't have a public share link. Invite a collaborator instead.");
+  }
 
   const newShareEnabled =
     options.shareEnabled !== undefined
@@ -1023,6 +1038,7 @@ export async function createProject(input: {
   name: string;
   description?: string;
   slug?: string;
+  type?: schema.ProjectType;
   defaultStages?: schema.StageTemplateItem[];
   actorName?: string;
   actorType?: "agent" | "human";
@@ -1035,6 +1051,10 @@ export async function createProject(input: {
     throw new Error("Field 'ownerId' is required to create a project.");
   }
   const ownerId = input.ownerId;
+  const type = input.type ?? "software";
+  if (type !== "software" && type !== "personal") {
+    throw new Error("Project type must be 'software' or 'personal'.");
+  }
   const trimmedName = input.name.trim();
   if (!trimmedName) {
     throw new Error("Project name cannot be empty.");
@@ -1068,7 +1088,9 @@ export async function createProject(input: {
     slug,
     name: input.name,
     description: input.description ?? "",
-    shareEnabled: true,
+    type,
+    // Personal lists are private: no share link, and no invite code until the owner asks for one.
+    shareEnabled: type !== "personal",
     shareVersion: `v_${crypto.randomBytes(4).toString("hex")}`,
     defaultStages:
       input.defaultStages && input.defaultStages.length > 0
@@ -1076,15 +1098,16 @@ export async function createProject(input: {
         : schema.DEFAULT_ARCHITECT_STAGES,
   });
 
-  const inviteCode = generateInviteCode();
-  await db.insert(schema.projectInvites).values({
-    id: `inv_${crypto.randomBytes(5).toString("hex")}`,
-    projectId: id,
-    code: inviteCode,
-    createdBy: ownerId,
-    isActive: true,
-    usesCount: 0,
-  });
+  if (type !== "personal") {
+    await db.insert(schema.projectInvites).values({
+      id: `inv_${crypto.randomBytes(5).toString("hex")}`,
+      projectId: id,
+      code: generateInviteCode(),
+      createdBy: ownerId,
+      isActive: true,
+      usesCount: 0,
+    });
+  }
 
   await db.insert(schema.activityLogs).values({
     id: `act_${crypto.randomBytes(5).toString("hex")}`,
@@ -1094,7 +1117,7 @@ export async function createProject(input: {
     actorUserId: input.actorUserId ?? null,
     grantId: input.grantId ?? null,
     action: "Created Project",
-    details: `Initialized project '${input.name}' (${slug}).`,
+    details: `Initialized ${type === "personal" ? "personal list" : "project"} '${input.name}' (${slug}).`,
   });
 
   const created = await getProjectByIdOrSlug(id);
@@ -1138,6 +1161,9 @@ export async function createFeatureWithFlow(
   const project = await getProjectByIdOrSlug(input.projectIdOrSlug);
   if (!project) {
     throw new Error(`Project '${input.projectIdOrSlug}' not found.`);
+  }
+  if (project.type === "personal") {
+    throw new Error(`'${project.name}' is a personal list, which holds items, not features. Use add_items.`);
   }
 
   const featureId = `feat_${crypto.randomBytes(5).toString("hex")}`;
@@ -1824,18 +1850,7 @@ export async function getProjectPermission(
   project: typeof schema.projects.$inferSelect | null;
 }> {
   await ensureDatabaseReady();
-  const rows = await db
-    .select()
-    .from(schema.projects)
-    .where(eq(schema.projects.slug, projectIdOrSlug));
-  const project =
-    rows[0] ??
-    (
-      await db
-        .select()
-        .from(schema.projects)
-        .where(eq(schema.projects.id, projectIdOrSlug))
-    )[0];
+  const project = await findProjectRow(projectIdOrSlug, userId);
 
   if (!project) {
     return { hasAccess: false, role: null, project: null };

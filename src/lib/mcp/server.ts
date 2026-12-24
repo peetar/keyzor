@@ -3,7 +3,7 @@
  * no sessions). Every POST is authenticated with an OAuth access token bound
  * to the /mcp resource. Spec: docs/plans/KEYZOR_AGENT_AUTH_V2_SPEC.md §8.3.
  */
-import { KEYZOR_BEHAVIOR_RULES_MD } from "@/lib/api/instructional-envelope";
+import { KEYZOR_BEHAVIOR_RULES_MD, KEYZOR_PERSONAL_RULES_MD } from "@/lib/api/instructional-envelope";
 import { KEYZOR_SKILL_VERSION } from "@/lib/api/skill-version";
 import type { ResolvedCaller } from "@/lib/api/auth-helper";
 import { callTool, listToolsForCaller, ToolError } from "@/lib/mcp/tools";
@@ -30,8 +30,12 @@ const INTERNAL_ERROR = -32603;
 
 export function buildServerInstructions(): string {
   return [
-    "KEYZOR tracks feature flowcharts for the user's software projects. You act as the signed-in user, limited to the projects and permissions they approved.",
-    "Before updating anything, call list_projects and pick the project that matches the current repository (folder name, package.json name, or git remote). If none matches or it's ambiguous, ask the user.",
+    "KEYZOR keeps the user's personal list of to-dos, reminders, and goals, and tracks feature flowcharts for their software projects. You act as the signed-in user, limited to the projects and permissions they approved.",
+    "",
+    KEYZOR_PERSONAL_RULES_MD,
+    "# Software projects",
+    "",
+    "Before updating a feature, call list_projects and pick the software project that matches the current repository (folder name, package.json name, or git remote). If none matches or it's ambiguous, ask the user.",
     "",
     KEYZOR_BEHAVIOR_RULES_MD,
   ].join("\n");
@@ -41,7 +45,7 @@ const PROMPTS = [
   {
     name: "keyzor_workflow",
     title: "KEYZOR workflow rules",
-    description: "The 4 Core Questions and when to proactively offer flowchart updates.",
+    description: "How to use personal lists, the 4 Core Questions, and when to offer flowchart updates.",
   },
 ];
 

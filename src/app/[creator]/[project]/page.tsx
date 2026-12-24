@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { auth } from "@/auth";
 import { getProjectByCreatorAndSlug } from "@/lib/services/lifecycle-service";
 import { KeyzorDashboard } from "@/components/keyzor-dashboard";
+import { PersonalList } from "@/components/personal-list";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +32,10 @@ export default async function ProjectPage(props: ProjectPageProps) {
 
   if (!projectData) {
     notFound();
+  }
+
+  if (projectData.type === "personal") {
+    return <PersonalList project={projectData} userId={session.user.id} />;
   }
 
   const cookieStore = await cookies();

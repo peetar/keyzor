@@ -11,7 +11,6 @@ import {
   listProjects,
   updateFeatureStatus,
   type EnrichedFeature,
-  type FeatureLinkInput,
 } from "@/lib/services/lifecycle-service";
 import { buildFeatureGuidance } from "@/lib/api/instructional-envelope";
 import { getCallerAttribution, type ResolvedCaller } from "@/lib/api/auth-helper";
@@ -23,57 +22,11 @@ import {
   toAgentProjectView,
 } from "@/lib/api/project-access";
 import type { AgentScope } from "@/lib/oauth/config";
+import { ITEM_TOOLS } from "@/lib/mcp/item-tools";
+import { linksArg, str, ToolError, type Args, type ToolContext, type ToolDef } from "@/lib/mcp/tool-helpers";
+import { getItems } from "@/lib/services/item-service";
 
-export class ToolError extends Error {}
-
-export interface ToolContext {
-  caller: ResolvedCaller;
-  baseUrl: string;
-}
-
-type Args = Record<string, unknown>;
-
-interface ToolDef {
-  name: string;
-  title: string;
-  description: string;
-  scope: AgentScope | null;
-  readOnly: boolean;
-  inputSchema: Record<string, unknown>;
-  handler: (args: Args, ctx: ToolContext) => Promise<unknown>;
-}
-
-// ─── Argument helpers ───────────────────────────────────────────────────────
-
-function str(args: Args, key: string, required: true): string;
-function str(args: Args, key: string, required?: false): string | undefined;
-function str(args: Args, key: string, required = false): string | undefined {
-  const v = args[key];
-  if (v === undefined || v === null || v === "") {
-    if (required) throw new ToolError(`'${key}' is required.`);
-    return undefined;
-  }
-  if (typeof v !== "string") throw new ToolError(`'${key}' must be a string.`);
-  return v;
-}
-
-function linksArg(args: Args, key = "links"): FeatureLinkInput[] | undefined {
-  const v = args[key];
-  if (v === undefined || v === null) return undefined;
-  if (!Array.isArray(v)) throw new ToolError(`'${key}' must be an array.`);
-  return v.map((item, i) => {
-    if (!item || typeof item !== "object") throw new ToolError(`${key}[${i}] must be an object.`);
-    const l = item as Record<string, unknown>;
-    if (typeof l.label !== "string" || !l.label) throw new ToolError(`${key}[${i}].label is required.`);
-    return {
-      label: l.label,
-      url: typeof l.url === "string" ? l.url : undefined,
-      linkType: typeof l.linkType === "string" ? l.linkType : undefined,
-      content: typeof l.content === "string" ? l.content : undefined,
-      filename: typeof l.filename === "string" ? l.filename : undefined,
-    };
-  });
-}
+export { ToolError };
 
 async function requireProject(ctx: ToolContext, projectRef: string, scope: AgentScope) {
   const result = await authorizeProjectAction(ctx.caller, projectRef, scope);
@@ -81,12 +34,23 @@ async function requireProject(ctx: ToolContext, projectRef: string, scope: Agent
   return result.project;
 }
 
+/** requireProject for the feature tools, which don't work on personal lists. */
+async function requireSoftwareProject(ctx: ToolContext, projectRef: string, scope: AgentScope) {
+  const project = await requireProject(ctx, projectRef, scope);
+  if (project.type === "personal") {
+    throw new ToolError(
+      `'${project.slug}' is a personal list, which holds items, not features. Use what_now, list_items, add_items, update_item, or complete_item.`
+    );
+  }
+  return project;
+}
+
 /** Finds a feature by id, or by slug within a project, then checks access to its project. */
 async function requireFeature(ctx: ToolContext, args: Args, scope: AgentScope): Promise<EnrichedFeature> {
   const featureRef = str(args, "feature", true);
   const projectRef = str(args, "project");
   let projectId: string | undefined;
-  if (projectRef) projectId = (await requireProject(ctx, projectRef, scope)).id;
+  if (projectRef) projectId = (await requireSoftwareProject(ctx, projectRef, scope)).id;
   const feature = await getFeatureByIdOrSlug(featureRef, projectId);
   if (!feature || (projectId && feature.projectId !== projectId)) {
     throw new ToolError(
@@ -202,7 +166,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "list_projects",
     title: "List projects",
-    description: "Lists the KEYZOR projects this connection can access, with a summary of each feature. Match the current repository to a project before updating anything.",
+    description: "Lists the KEYZOR projects this connection can access, with a summary of each feature. Match the current repository to a software project before updating its features. Projects of type personal are to-do lists: use what_now or list_items to see what's on them.",
     scope: "projects:read",
     readOnly: true,
     inputSchema: { type: "object", properties: {} },
@@ -213,14 +177,15 @@ export const TOOLS: ToolDef[] = [
           id: p.id,
           slug: p.slug,
           name: p.name,
+          type: p.type,
           description: p.description,
           role: p.userRole,
-          features: p.features.map(featureSummary),
+          ...(p.type === "personal" ? {} : { features: p.features.map(featureSummary) }),
         })),
         hint:
           projects.length === 0
             ? "No projects are shared with this connection. Ask the user to add one in KEYZOR (Agents button), or create one with create_project if permitted."
-            : "Pick the project matching the current repository (folder name, package.json name, or git remote). If unsure, ask the user.",
+            : "For software work, pick the project matching the current repository (folder name, package.json name, or git remote). If unsure, ask the user.",
       };
     },
   },
@@ -235,6 +200,14 @@ export const TOOLS: ToolDef[] = [
       const p = await requireProject(ctx, str(args, "project", true), "projects:read");
       const project = await getProjectByIdOrSlug(p.id, ctx.caller.userId);
       if (!project) throw new ToolError("Project not found.");
+      if (project.type === "personal") {
+        const { features: _features, defaultStages: _stages, ...list } = project;
+        const items = await getItems(p.id);
+        return {
+          project: toAgentProjectView({ ...list, open_items: items.filter((i) => i.status === "open" || i.status === "active").length }),
+          hint: "This is a personal list. Use what_now or list_items to see what's on it.",
+        };
+      }
       return { project: toAgentProjectView({ ...project, features: project.features.map(featureSummary) }) };
     },
   },
@@ -246,7 +219,7 @@ export const TOOLS: ToolDef[] = [
     readOnly: true,
     inputSchema: { type: "object", properties: { project: PROJECT_PROP }, required: ["project"] },
     handler: async (args, ctx) => {
-      const p = await requireProject(ctx, str(args, "project", true), "features:read");
+      const p = await requireSoftwareProject(ctx, str(args, "project", true), "features:read");
       const project = await getProjectByIdOrSlug(p.id, ctx.caller.userId);
       return { project: { id: p.id, slug: p.slug, name: p.name }, features: (project?.features ?? []).map(featureSummary) };
     },
@@ -282,7 +255,7 @@ export const TOOLS: ToolDef[] = [
       required: ["project", "title"],
     },
     handler: async (args, ctx) => {
-      const p = await requireProject(ctx, str(args, "project", true), "features:write");
+      const p = await requireSoftwareProject(ctx, str(args, "project", true), "features:write");
       const created = await createFeatureWithFlow({
         projectIdOrSlug: p.id,
         ...featureFields(args),
@@ -308,7 +281,7 @@ export const TOOLS: ToolDef[] = [
       required: ["project", "features"],
     },
     handler: async (args, ctx) => {
-      const p = await requireProject(ctx, str(args, "project", true), "features:write");
+      const p = await requireSoftwareProject(ctx, str(args, "project", true), "features:write");
       if (!Array.isArray(args.features) || args.features.length === 0) throw new ToolError("'features' must be a non-empty array.");
       if (args.features.length > 50) throw new ToolError("At most 50 features per batch.");
       const created = [];
@@ -448,25 +421,35 @@ export const TOOLS: ToolDef[] = [
   {
     name: "create_project",
     title: "Create project",
-    description: "Creates a new KEYZOR project. It's added to this connection automatically. Only use when no existing project matches the repository and the user agrees.",
+    description: "Creates a new KEYZOR project, or a personal list with type 'personal'. It's added to this connection automatically. Only use when the user agrees and nothing suitable exists.",
     scope: "projects:create",
     readOnly: false,
     inputSchema: {
       type: "object",
-      properties: { name: { type: "string" }, description: { type: "string" } },
+      properties: {
+        name: { type: "string" },
+        description: { type: "string" },
+        type: {
+          type: "string",
+          enum: ["software", "personal"],
+          description: "software (default): feature flowcharts for a codebase. personal: to-dos, reminders, and goals.",
+        },
+      },
       required: ["name"],
     },
     handler: async (args, ctx) => {
       const project = await createProject({
         name: str(args, "name", true),
         description: str(args, "description"),
+        type: str(args, "type") as "software" | "personal" | undefined,
         ownerId: ctx.caller.userId,
         ...getCallerAttribution(ctx.caller),
       });
       await addProjectToCallerGrant(ctx.caller, project.id);
-      return { project: { id: project.id, slug: project.slug, name: project.name } };
+      return { project: { id: project.id, slug: project.slug, name: project.name, type: project.type } };
     },
   },
+  ...ITEM_TOOLS,
 ];
 
 const TOOLS_BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));
