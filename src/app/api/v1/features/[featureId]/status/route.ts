@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getFeatureByIdOrSlug, updateFeatureStatus } from "@/lib/services/lifecycle-service";
+import { AmbiguousRefError, findFeatureForUser, updateFeatureStatus } from "@/lib/services/lifecycle-service";
 import { authorizeProjectRequest } from "@/lib/api/project-access";
 import {
   buildFeatureGuidance,
@@ -29,7 +29,7 @@ async function handleStatusUpdate(
     }
 
     const { featureId } = await context.params;
-    const feature = await getFeatureByIdOrSlug(featureId);
+    const feature = await findFeatureForUser(featureId, caller.userId);
 
     if (!feature) {
       return NextResponse.json(
@@ -76,7 +76,7 @@ async function handleStatusUpdate(
   } catch (err) {
     return NextResponse.json(
       { ok: false, error: (err as Error).message },
-      { status: 500 }
+      { status: err instanceof AmbiguousRefError ? 409 : 500 }
     );
   }
 }

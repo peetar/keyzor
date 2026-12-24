@@ -5,6 +5,8 @@
  * keyzor CLI) with a browser sign-in. The public skill is served by
  * GET /hello?format=skill.
  *
+ * v4 (2026-12-23): KPPs (Keyzor personal projects).
+ *
  * Phase 4 (2026-12-03): `kz_live_` API keys and the key-based v2 skill are
  * retired. Requests that still send one get a fixed, secret-free message telling
  * the agent how the user can reconnect. Pure module: no server imports, so the
@@ -12,7 +14,7 @@
  */
 import { buildCliLoginCommand } from "@/lib/mcp/setup";
 
-export const KEYZOR_SKILL_VERSION = 3;
+export const KEYZOR_SKILL_VERSION = 4;
 
 /** Prefix of the retired legacy API keys. */
 export const LEGACY_KEY_PREFIX = "kz_live_";

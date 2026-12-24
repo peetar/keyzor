@@ -3,10 +3,12 @@
  * no sessions). Every POST is authenticated with an OAuth access token bound
  * to the /mcp resource. Spec: docs/plans/KEYZOR_AGENT_AUTH_V2_SPEC.md §8.3.
  */
-import { KEYZOR_BEHAVIOR_RULES_MD } from "@/lib/api/instructional-envelope";
+import { KEYZOR_BEHAVIOR_RULES_MD, KEYZOR_KPP_RULES_MD } from "@/lib/api/instructional-envelope";
 import { KEYZOR_SKILL_VERSION } from "@/lib/api/skill-version";
 import type { ResolvedCaller } from "@/lib/api/auth-helper";
+import { grantCoversProject } from "@/lib/api/project-access";
 import { callTool, listToolsForCaller, ToolError } from "@/lib/mcp/tools";
+import { getKpps } from "@/lib/services/item-service";
 
 export const SUPPORTED_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
 export const LATEST_PROTOCOL_VERSION = SUPPORTED_PROTOCOL_VERSIONS[0];
@@ -30,18 +32,34 @@ const INTERNAL_ERROR = -32603;
 
 export function buildServerInstructions(): string {
   return [
-    "KEYZOR tracks feature flowcharts for the user's software projects. You act as the signed-in user, limited to the projects and permissions they approved.",
-    "Before updating anything, call list_projects and pick the project that matches the current repository (folder name, package.json name, or git remote). If none matches or it's ambiguous, ask the user.",
+    "KEYZOR keeps the user's personal projects (KPPs: to-dos, reminders, and goals), and tracks feature flowcharts for their software projects. You act as the signed-in user, limited to the projects and permissions they approved.",
+    "",
+    KEYZOR_KPP_RULES_MD,
+    "# Software projects",
+    "",
+    "Before updating a feature, call list_projects and pick the software project that matches the current repository (folder name, package.json name, or git remote). If none matches or it's ambiguous, ask the user.",
     "",
     KEYZOR_BEHAVIOR_RULES_MD,
   ].join("\n");
+}
+
+/** Tells the agent up front which KPPs exist and what each is for. */
+async function describeCallerKpps(caller: ResolvedCaller): Promise<string> {
+  const kpps = (await getKpps(caller.userId)).filter((k) => grantCoversProject(caller, k.id));
+  if (kpps.length === 0) return "";
+  const lines = kpps.slice(0, 20).map((k) => {
+    // Only the user's own words go into instructions. A shared KPP's description is someone else's text.
+    const purpose = k.isOwner ? k.purpose.replace(/\s+/g, " ").trim().slice(0, 160) : "shared with the user";
+    return `- \`${k.ref}\`${purpose ? `: ${purpose}` : ""}`;
+  });
+  return `\n\n## This user's KPPs\n\n${lines.join("\n")}\n`;
 }
 
 const PROMPTS = [
   {
     name: "keyzor_workflow",
     title: "KEYZOR workflow rules",
-    description: "The 4 Core Questions and when to proactively offer flowchart updates.",
+    description: "How to use KPPs (personal projects), the 4 Core Questions, and when to offer flowchart updates.",
   },
 ];
 
@@ -80,7 +98,7 @@ async function handleMessage(
         protocolVersion: SUPPORTED_PROTOCOL_VERSIONS.includes(requested) ? requested : LATEST_PROTOCOL_VERSION,
         capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
         serverInfo: { name: "keyzor", title: "KEYZOR", version: `skill-${KEYZOR_SKILL_VERSION}` },
-        instructions: buildServerInstructions(),
+        instructions: buildServerInstructions() + (await describeCallerKpps(caller)),
       });
     }
     case "ping":

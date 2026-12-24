@@ -71,7 +71,7 @@ async function consent(
   userId: string,
   clientId: string,
   challenge: string,
-  opts: { projectIds?: string[]; allProjects?: boolean; label?: string; redirectUri?: string } = {}
+  opts: { projectIds?: string[]; allProjects?: boolean; createPersonalProject?: boolean; label?: string; redirectUri?: string } = {}
 ) {
   const params = authorizeParams(clientId, challenge, opts.redirectUri ? { redirect_uri: opts.redirectUri } : {});
   const v = await validateAuthorizeRequest(params, BASE);
@@ -83,6 +83,7 @@ async function consent(
     scopes: v.request.scopes,
     allProjects: opts.allProjects ?? false,
     projectIds: opts.projectIds ?? [aliceProject],
+    createPersonalProject: opts.createPersonalProject,
     label: opts.label ?? "Claude Code (test laptop)",
   });
   return new URL(redirectTo);
@@ -179,6 +180,24 @@ describe("client registration (trust tiers)", () => {
       })
     );
     expect(res.status).toBe(400);
+  });
+
+  it("lets self-registered clients use Antigravity's published callbacks, matched exactly", async () => {
+    for (const uri of ["https://antigravity.google/oauth-callback", "https://antigravity.google.com/oauth/callback"]) {
+      const client = await registerDynamicClient({ client_name: "Google Antigravity", redirect_uris: [uri] });
+      expect(client).toMatchObject({ redirectUris: [uri], verified: false });
+      const { challenge } = pkce();
+      expect((await validateAuthorizeRequest(authorizeParams(client.id, challenge, { redirect_uri: uri }), BASE)).ok).toBe(true);
+    }
+    for (const uri of [
+      "https://antigravity.google/oauth-callback?next=https://evil.example",
+      "https://antigravity.google/oauth-callback/",
+      "https://antigravity.google/other",
+      "http://antigravity.google/oauth-callback",
+      "https://antigravity.google.evil.example/oauth-callback",
+    ]) {
+      await expect(registerDynamicClient({ redirect_uris: [uri] })).rejects.toMatchObject({ code: "invalid_redirect_uri" });
+    }
   });
 
   it("rejects confidential-client auth methods", async () => {
@@ -412,6 +431,45 @@ describe("consent rules", () => {
     const clientId = await registerClient();
     expect((await getConsentDefaults(solo, clientId)).selectedProjectIds).toEqual([soloProject]);
     expect((await getConsentDefaults(alice, clientId)).selectedProjectIds).toEqual([]);
+  });
+
+  it("creates a new user's personal project and grants only that", async () => {
+    const newbie = await addUser("usr_newbie", "newbie@keyzor.test");
+    const clientId = (await registerDynamicClient({ redirect_uris: [REDIRECT] })).id;
+    expect((await getConsentDefaults(newbie, clientId)).personalProject).toEqual({ checked: true });
+
+    await consent(newbie, clientId, pkce().challenge, { projectIds: [], createPersonalProject: true });
+    const owned = await db.select().from(schema.projects).where(eq(schema.projects.ownerId, newbie));
+    expect(owned).toHaveLength(1);
+    expect(owned[0]).toMatchObject({ name: "Personal", slug: "personal", type: "kpp", shareEnabled: false });
+    expect(await getConsentDefaults(newbie, clientId)).toMatchObject({
+      personalProject: null,
+      selectedProjectIds: [owned[0].id],
+      allProjects: false,
+    });
+
+    // A stale tab submitting the ticked box again doesn't make a second one.
+    await consent(newbie, clientId, pkce().challenge, { projectIds: [], createPersonalProject: true });
+    expect(await db.select().from(schema.projects).where(eq(schema.projects.ownerId, newbie))).toHaveLength(1);
+  });
+
+  it("offers the personal project unticked to people with projects, and copes with a taken name", async () => {
+    const clientId = (await registerDynamicClient({ redirect_uris: [REDIRECT] })).id;
+    expect((await getConsentDefaults(alice, clientId)).personalProject).toEqual({ checked: false });
+
+    const taken = await addUser("usr_taken", "taken@keyzor.test");
+    const software = await createProject({ name: "Personal", ownerId: taken });
+    await consent(taken, clientId, pkce().challenge, { projectIds: [software.id], createPersonalProject: true });
+    const kpps = (await db.select().from(schema.projects).where(eq(schema.projects.ownerId, taken))).filter((p) => p.type === "kpp");
+    expect(kpps).toMatchObject([{ name: "Personal to-dos" }]);
+    expect((await getConsentDefaults(taken, clientId)).selectedProjectIds.sort()).toEqual([software.id, kpps[0].id].sort());
+  });
+
+  it("creates nothing when the approval itself is invalid", async () => {
+    const nobody = await addUser("usr_nobody", "nobody@keyzor.test");
+    const clientId = (await registerDynamicClient({ redirect_uris: [REDIRECT] })).id;
+    await expect(consent(nobody, clientId, pkce().challenge, { projectIds: [] })).rejects.toMatchObject({ code: "invalid_request" });
+    expect(await db.select().from(schema.projects).where(eq(schema.projects.ownerId, nobody))).toHaveLength(0);
   });
 
   it("pre-selects the 'connecting from' project hint while it's fresh", async () => {

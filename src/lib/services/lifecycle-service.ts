@@ -146,8 +146,11 @@ export interface EnrichedProject {
   creatorSlug?: string;
   userRole?: "owner" | "editor" | null;
   slug: string;
+  /** Full unique name: owner/project. */
+  ref: string;
   name: string;
   description: string;
+  type: schema.ProjectType;
   shareEnabled: boolean;
   encryptedShareToken: string;
   inviteCode?: string;
@@ -292,6 +295,23 @@ export function slugify(input: string): string {
     .slice(0, 48);
 }
 
+/** A short slug cut at a word boundary, for names people and agents have to type. */
+export function shortSlug(input: string, max = 32): string {
+  const full = input.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  if (full.length <= max) return full;
+  const cut = full.slice(0, max + 1);
+  const lastBreak = cut.lastIndexOf("-");
+  return lastBreak >= 8 ? cut.slice(0, lastBreak) : full.slice(0, max);
+}
+
+/** `base`, or `base-2`, `base-3`… if it's taken. */
+function firstFreeSlug(base: string, taken: Set<string>): string {
+  if (!taken.has(base)) return base;
+  let n = 2;
+  while (taken.has(`${base}-${n}`)) n++;
+  return `${base}-${n}`;
+}
+
 export function getUserCreatorSlug(user: {
   id: string;
   name?: string | null;
@@ -335,6 +355,7 @@ export const RESERVED_USERNAMES = new Set([
   "login",
   "join",
   "hello",
+  "start",
   "share",
   "settings",
   "project",
@@ -445,176 +466,120 @@ export async function updateUsername(
   return { success: true, username: cleaned };
 }
 
-export async function findUserByCreatorSlug(
-  creatorSlug: string
-): Promise<typeof schema.users.$inferSelect | null> {
-  await ensureDatabaseReady();
-  const normalized = creatorSlug.trim().toLowerCase();
-  const clean = normalized.replace(/[-_.]/g, "");
-
-  // 1. Direct username column match (prefer real user over DEFAULT_USER_ID)
-  const byUsername = await db
-    .select()
-    .from(schema.users)
-    .where(sql`LOWER(${schema.users.username}) = ${normalized}`);
-  if (byUsername.length > 0) {
-    const realUser = byUsername.find((u) => u.id !== DEFAULT_USER_ID);
-    if (realUser) return realUser;
-    return byUsername[0];
-  }
-
-  // 2. Direct ID match
-  const byId = await db
-    .select()
-    .from(schema.users)
-    .where(eq(schema.users.id, creatorSlug));
-  if (byId.length > 0) return byId[0];
-
-  // 3. Fallback: match real users by computed creatorSlug, username, name, or email prefix
-  const allUsers = await db.select().from(schema.users);
-  const realUsers = allUsers.filter((u) => u.id !== DEFAULT_USER_ID);
-
-  for (const u of realUsers) {
-    const computed = getUserCreatorSlug(u).toLowerCase();
-    const uName = slugify(u.name || "").toLowerCase();
-    const uEmail = slugify((u.email || "").split("@")[0]).toLowerCase();
-    if (
-      computed === normalized ||
-      uName === normalized ||
-      uEmail === normalized ||
-      computed.replace(/[-_.]/g, "") === clean ||
-      uName.replace(/[-_.]/g, "") === clean ||
-      uEmail.replace(/[-_.]/g, "") === clean
-    ) {
-      return u;
-    }
-  }
-
-  // 4. Seed demo user fallback if specifically requested
-  const seedUser = allUsers.find((u) => u.id === DEFAULT_USER_ID);
-  if (seedUser) {
-    const computed = getUserCreatorSlug(seedUser).toLowerCase();
-    if (computed === normalized || normalized === "demo" || normalized === "architect") {
-      return seedUser;
-    }
-  }
-
-  return null;
-}
-
+/**
+ * Loads a project for a /creator/project page. Only projects the user can open
+ * are considered, so another user's identical names never get in the way.
+ * Older creator aliases still resolve; the page redirects to the current URL.
+ */
 export async function getProjectByCreatorAndSlug(
   creatorSlug: string,
   projectSlug: string,
-  forUserId?: string
+  forUserId: string
 ): Promise<EnrichedProject | null> {
   await ensureDatabaseReady();
+  const creator = safeDecode(creatorSlug).trim().toLowerCase();
+  const candidates = await findAccessibleBySlug(safeDecode(projectSlug), forUserId);
 
-  const normalizedCreator = creatorSlug.trim().toLowerCase();
-  const normalizedProject = projectSlug.trim().toLowerCase();
-  const cleanCreator = normalizedCreator.replace(/[-_.]/g, "");
+  const squash = (v: string) => v.toLowerCase().replace(/[-_.]/g, "");
+  const aliases = (owner: typeof schema.users.$inferSelect) =>
+    [getUserCreatorSlug(owner), owner.id, slugify(owner.name || ""), slugify((owner.email || "").split("@")[0])].map(squash);
 
-  // 1. Direct query of projects joined with owner where project slug matches
-  const candidateProjects = await db
-    .select({
-      project: schema.projects,
-      owner: schema.users,
-    })
+  const match =
+    candidates.find(({ owner }) => getUserCreatorSlug(owner) === creator) ??
+    candidates.find(({ owner }) => aliases(owner).includes(squash(creator))) ??
+    (candidates.length === 1 ? candidates[0] : undefined);
+  return match ? getProjectByIdOrSlug(match.project.id, forUserId) : null;
+}
+
+type ProjectRow = typeof schema.projects.$inferSelect;
+type OwnedProject = { project: ProjectRow; owner: typeof schema.users.$inferSelect };
+
+/** A short name that fits several projects. The message lists full names to use instead. */
+export class AmbiguousRefError extends Error {}
+
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+async function findBySlug(slug: string): Promise<OwnedProject[]> {
+  return db
+    .select({ project: schema.projects, owner: schema.users })
     .from(schema.projects)
     .innerJoin(schema.users, eq(schema.projects.ownerId, schema.users.id))
-    .where(
-      or(
-        eq(schema.projects.slug, projectSlug),
-        sql`LOWER(${schema.projects.slug}) = ${normalizedProject}`
-      )
+    .where(sql`LOWER(${schema.projects.slug}) = ${slug.trim().toLowerCase()}`)
+    .orderBy(asc(schema.projects.createdAt));
+}
+
+async function getJoinedProjectIds(userId: string): Promise<Set<string>> {
+  const rows = await db
+    .select({ projectId: schema.projectCollaborators.projectId })
+    .from(schema.projectCollaborators)
+    .where(eq(schema.projectCollaborators.userId, userId));
+  return new Set(rows.map((r) => r.projectId));
+}
+
+async function findAccessibleBySlug(slug: string, userId: string): Promise<OwnedProject[]> {
+  const rows = await findBySlug(slug);
+  if (rows.length === 0) return [];
+  const joined = await getJoinedProjectIds(userId);
+  return rows.filter(({ project }) => project.ownerId === userId || joined.has(project.id));
+}
+
+/** The full, unique name of a project: `owner/project`. */
+export function projectRef(owner: Parameters<typeof getUserCreatorSlug>[0], slug: string): string {
+  return `${getUserCreatorSlug(owner)}/${slug}`;
+}
+
+/**
+ * Resolves a project reference (docs/plans/KEYZOR_KPP_SPEC.md §4):
+ *   proj_…          the permanent id
+ *   owner/project   the full name, unique across KEYZOR
+ *   project         short form: the user's own project, else one shared with them
+ *
+ * The short form never reaches a stranger's project. A stranger's KPP can't be
+ * found by its full name either, so nobody can probe for one.
+ */
+async function findProjectRow(reference: string, forUserId?: string): Promise<ProjectRow | null> {
+  const ref = safeDecode(reference).trim();
+  const [byId] = await db.select().from(schema.projects).where(eq(schema.projects.id, ref));
+  if (byId) return byId;
+
+  const parts = ref.replace(/^[@/]+/, "").toLowerCase().split("/");
+  if (parts.length > 2) return null;
+
+  if (parts.length === 2) {
+    const [ownerSlug, slug] = parts;
+    const matches = (await findBySlug(slug)).filter(({ owner }) => getUserCreatorSlug(owner) === ownerSlug);
+    const joined = forUserId ? await getJoinedProjectIds(forUserId) : new Set<string>();
+    const mine = matches.find(({ project }) => project.ownerId === forUserId || joined.has(project.id));
+    if (mine) return mine.project;
+    // Accounts from before usernames were unique fall back to a display name, which
+    // can clash. A real username wins; otherwise don't guess between strangers.
+    const visible = matches.filter(({ project }) => project.type !== "kpp");
+    const named = visible.filter(({ owner }) => owner.username);
+    const pool = named.length > 0 ? named : visible;
+    return pool.length === 1 ? pool[0].project : null;
+  }
+
+  if (!forUserId) {
+    const matches = await findBySlug(parts[0]);
+    return matches.length === 1 ? matches[0].project : null;
+  }
+  const accessible = await findAccessibleBySlug(parts[0], forUserId);
+  const own = accessible.find(({ project }) => project.ownerId === forUserId);
+  if (own) return own.project;
+  if (accessible.length > 1) {
+    throw new AmbiguousRefError(
+      `Several projects shared with you are called '${parts[0]}'. Use the full name: ${accessible
+        .map(({ project, owner }) => projectRef(owner, project.slug))
+        .join(", ")}.`
     );
-
-  let matchedProject: typeof schema.projects.$inferSelect | undefined;
-
-  // 2. Find candidate whose owner matches creatorSlug
-  for (const { project, owner } of candidateProjects) {
-    const ownerCreator = getUserCreatorSlug(owner).toLowerCase();
-    const ownerUsername = (owner.username || "").toLowerCase();
-    const ownerId = owner.id.toLowerCase();
-    const ownerNameSlug = slugify(owner.name || "").toLowerCase();
-    const ownerEmailPrefix = slugify((owner.email || "").split("@")[0]).toLowerCase();
-
-    const isMatch =
-      ownerCreator === normalizedCreator ||
-      ownerUsername === normalizedCreator ||
-      ownerId === normalizedCreator ||
-      ownerNameSlug === normalizedCreator ||
-      ownerEmailPrefix === normalizedCreator ||
-      ownerCreator.replace(/[-_.]/g, "") === cleanCreator ||
-      ownerUsername.replace(/[-_.]/g, "") === cleanCreator ||
-      ownerNameSlug.replace(/[-_.]/g, "") === cleanCreator ||
-      ownerEmailPrefix.replace(/[-_.]/g, "") === cleanCreator;
-
-    if (isMatch) {
-      if (forUserId && owner.id === forUserId) {
-        matchedProject = project;
-        break;
-      }
-      if (!matchedProject) {
-        matchedProject = project;
-      }
-    }
   }
-
-  // 3. Fallback: If logged-in user owns one of the candidate projects with this slug,
-  // accept it (handles any creator alias in URL, like 'petertrice' vs 'peetar')
-  if (!matchedProject && forUserId) {
-    const ownedByForUser = candidateProjects.find(
-      (c) => c.owner.id === forUserId
-    );
-    if (ownedByForUser) {
-      matchedProject = ownedByForUser.project;
-    }
-  }
-
-  // 4. Fallback: If user is collaborator on one of the candidates
-  if (!matchedProject && forUserId) {
-    for (const { project } of candidateProjects) {
-      const isCollab = await db
-        .select()
-        .from(schema.projectCollaborators)
-        .where(
-          and(
-            eq(schema.projectCollaborators.projectId, project.id),
-            eq(schema.projectCollaborators.userId, forUserId)
-          )
-        );
-      if (isCollab.length > 0) {
-        matchedProject = project;
-        break;
-      }
-    }
-  }
-
-  // 5. Fallback: Check if creator can be resolved through findUserByCreatorSlug
-  if (!matchedProject) {
-    const creator = await findUserByCreatorSlug(creatorSlug);
-    if (creator) {
-      const rows = await db
-        .select()
-        .from(schema.projects)
-        .where(
-          and(
-            eq(schema.projects.ownerId, creator.id),
-            or(
-              eq(schema.projects.slug, projectSlug),
-              sql`LOWER(${schema.projects.slug}) = ${normalizedProject}`
-            )
-          )
-        );
-      if (rows.length > 0) {
-        matchedProject = rows[0];
-      }
-    }
-  }
-
-  if (!matchedProject) return null;
-
-  return getProjectByIdOrSlug(matchedProject.id, forUserId);
+  return accessible[0]?.project ?? null;
 }
 
 export async function getProjectByIdOrSlug(
@@ -622,39 +587,7 @@ export async function getProjectByIdOrSlug(
   forUserId?: string
 ): Promise<EnrichedProject | null> {
   await ensureDatabaseReady();
-  let project: typeof schema.projects.$inferSelect | undefined;
-
-  if (forUserId) {
-    const userOwned = await db
-      .select()
-      .from(schema.projects)
-      .where(
-        and(
-          eq(schema.projects.ownerId, forUserId),
-          eq(schema.projects.slug, idOrSlug)
-        )
-      );
-    if (userOwned.length > 0) {
-      project = userOwned[0];
-    }
-  }
-
-  if (!project) {
-    const rows = await db
-      .select()
-      .from(schema.projects)
-      .where(eq(schema.projects.slug, idOrSlug));
-
-    project =
-      rows[0] ??
-      (
-        await db
-          .select()
-          .from(schema.projects)
-          .where(eq(schema.projects.id, idOrSlug))
-      )[0];
-  }
-
+  const project = await findProjectRow(idOrSlug, forUserId);
   if (!project) return null;
 
   const projectFeatures = await db
@@ -815,8 +748,10 @@ export async function getProjectByIdOrSlug(
     creatorSlug,
     userRole,
     slug: project.slug,
+    ref: `${creatorSlug}/${project.slug}`,
     name: project.name,
     description: project.description,
+    type: project.type,
     shareEnabled: project.shareEnabled,
     encryptedShareToken: createEncryptedShareToken(
       project.id,
@@ -855,7 +790,7 @@ export async function getProjectByEncryptedShareToken(
 
   const project = rows[0];
   if (!project) return null;
-  if (!project.shareEnabled) return null;
+  if (!project.shareEnabled || project.type === "kpp") return null;
   if (project.shareVersion !== payload.shareVersion) return null;
 
   return getProjectByIdOrSlug(project.id);
@@ -875,6 +810,9 @@ export async function updateProjectShareSettings(
     .where(eq(schema.projects.id, project.id));
   const current = rows[0];
   if (!current) return null;
+  if (current.type === "kpp") {
+    throw new Error("KPPs don't have a public share link. Invite a collaborator instead.");
+  }
 
   const newShareEnabled =
     options.shareEnabled !== undefined
@@ -894,6 +832,51 @@ export async function updateProjectShareSettings(
     .where(eq(schema.projects.id, project.id));
 
   return getProjectByIdOrSlug(project.id);
+}
+
+/**
+ * Resolves a feature for a user: its id, `owner/project/feature`, or a short
+ * name within one project or the projects the user can open. Callers still
+ * authorize the feature's project.
+ */
+export async function findFeatureForUser(
+  reference: string,
+  userId: string,
+  projectId?: string
+): Promise<EnrichedFeature | null> {
+  await ensureDatabaseReady();
+  const ref = safeDecode(reference).trim();
+  const [byId] = await db
+    .select({ id: schema.features.id })
+    .from(schema.features)
+    .where(eq(schema.features.id, ref));
+  if (byId) return getFeatureByIdOrSlug(byId.id);
+
+  const parts = ref.replace(/^[@/]+/, "").toLowerCase().split("/");
+  if (parts.length === 3) {
+    const project = await getProjectPermission(`${parts[0]}/${parts[1]}`, userId);
+    if (!project.project || !project.hasAccess) return null;
+    return getFeatureByIdOrSlug(parts[2], project.project.id);
+  }
+  if (parts.length !== 1) return null;
+  if (projectId) return getFeatureByIdOrSlug(parts[0], projectId);
+
+  const rows = await db
+    .select({ id: schema.features.id, project: schema.projects, owner: schema.users })
+    .from(schema.features)
+    .innerJoin(schema.projects, eq(schema.features.projectId, schema.projects.id))
+    .innerJoin(schema.users, eq(schema.projects.ownerId, schema.users.id))
+    .where(eq(schema.features.slug, parts[0]));
+  const joined = await getJoinedProjectIds(userId);
+  const mine = rows.filter(({ project }) => project.ownerId === userId || joined.has(project.id));
+  if (mine.length > 1) {
+    throw new AmbiguousRefError(
+      `Several features are called '${parts[0]}'. Use one of: ${mine
+        .map((m) => `${projectRef(m.owner, m.project.slug)}/${parts[0]} (${m.id})`)
+        .join(", ")}.`
+    );
+  }
+  return mine[0] ? getFeatureByIdOrSlug(mine[0].id) : null;
 }
 
 export async function getFeatureByIdOrSlug(
@@ -1019,10 +1002,39 @@ export async function getFeatureByIdOrSlug(
   };
 }
 
+/**
+ * The KPP made from the "Create a personal project for me" checkbox when an
+ * agent is approved. Submitting twice reuses the one made the first time.
+ */
+export async function ensurePersonalKpp(userId: string): Promise<string> {
+  await ensureDatabaseReady();
+  const owned = await db
+    .select({ id: schema.projects.id, name: schema.projects.name, type: schema.projects.type })
+    .from(schema.projects)
+    .where(eq(schema.projects.ownerId, userId));
+  const names = ["Personal", "Personal to-dos"];
+  const existing = owned.find((p) => p.type === "kpp" && names.includes(p.name));
+  if (existing) return existing.id;
+
+  const taken = new Set(owned.map((p) => p.name.trim().toLowerCase()));
+  const [user] = await db.select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, userId));
+  const project = await createProject({
+    name: names.find((n) => !taken.has(n.toLowerCase())) ?? `Personal ${owned.length + 1}`,
+    description: "Everyday to-dos, reminders, and goals.",
+    type: "kpp",
+    ownerId: userId,
+    actorName: user?.name || "Owner",
+    actorType: "human",
+    actorUserId: userId,
+  });
+  return project.id;
+}
+
 export async function createProject(input: {
   name: string;
   description?: string;
   slug?: string;
+  type?: schema.ProjectType;
   defaultStages?: schema.StageTemplateItem[];
   actorName?: string;
   actorType?: "agent" | "human";
@@ -1035,40 +1047,42 @@ export async function createProject(input: {
     throw new Error("Field 'ownerId' is required to create a project.");
   }
   const ownerId = input.ownerId;
+  const type = input.type ?? "software";
+  if (type !== "software" && type !== "kpp") {
+    throw new Error("Project type must be 'software' or 'kpp'.");
+  }
   const trimmedName = input.name.trim();
   if (!trimmedName) {
     throw new Error("Project name cannot be empty.");
   }
 
-  const baseSlug = slugify(input.slug || trimmedName || "project");
-
-  // Enforce unique project names by creator (ownerId)
   const existingForOwner = await db
-    .select()
+    .select({ name: schema.projects.name, slug: schema.projects.slug })
     .from(schema.projects)
-    .where(
-      and(
-        eq(schema.projects.ownerId, ownerId),
-        sql`(LOWER(${schema.projects.name}) = LOWER(${trimmedName}) OR ${schema.projects.slug} = ${baseSlug})`
-      )
-    );
-
-  if (existingForOwner.length > 0) {
+    .where(eq(schema.projects.ownerId, ownerId));
+  if (existingForOwner.some((p) => p.name.trim().toLowerCase() === trimmedName.toLowerCase())) {
     throw new Error(
       `A project with name '${trimmedName}' already exists in your workspace.`
     );
   }
 
+  const taken = new Set(existingForOwner.map((p) => p.slug.toLowerCase()));
+  const requestedSlug = input.slug ? shortSlug(input.slug) : "";
+  if (requestedSlug && taken.has(requestedSlug)) {
+    throw new Error(`You already have a project with the short name '${requestedSlug}'.`);
+  }
   const id = `proj_${crypto.randomBytes(5).toString("hex")}`;
-  const slug = baseSlug;
+  const slug = requestedSlug || firstFreeSlug(shortSlug(trimmedName) || (type === "kpp" ? "kpp" : "project"), taken);
 
   await db.insert(schema.projects).values({
     id,
     ownerId,
     slug,
-    name: input.name,
+    name: trimmedName,
     description: input.description ?? "",
-    shareEnabled: true,
+    type,
+    // KPPs are private: no share link, and no invite code until the owner asks for one.
+    shareEnabled: type !== "kpp",
     shareVersion: `v_${crypto.randomBytes(4).toString("hex")}`,
     defaultStages:
       input.defaultStages && input.defaultStages.length > 0
@@ -1076,15 +1090,16 @@ export async function createProject(input: {
         : schema.DEFAULT_ARCHITECT_STAGES,
   });
 
-  const inviteCode = generateInviteCode();
-  await db.insert(schema.projectInvites).values({
-    id: `inv_${crypto.randomBytes(5).toString("hex")}`,
-    projectId: id,
-    code: inviteCode,
-    createdBy: ownerId,
-    isActive: true,
-    usesCount: 0,
-  });
+  if (type !== "kpp") {
+    await db.insert(schema.projectInvites).values({
+      id: `inv_${crypto.randomBytes(5).toString("hex")}`,
+      projectId: id,
+      code: generateInviteCode(),
+      createdBy: ownerId,
+      isActive: true,
+      usesCount: 0,
+    });
+  }
 
   await db.insert(schema.activityLogs).values({
     id: `act_${crypto.randomBytes(5).toString("hex")}`,
@@ -1094,7 +1109,7 @@ export async function createProject(input: {
     actorUserId: input.actorUserId ?? null,
     grantId: input.grantId ?? null,
     action: "Created Project",
-    details: `Initialized project '${input.name}' (${slug}).`,
+    details: `Initialized ${type === "kpp" ? "KPP" : "project"} '${input.name}' (${slug}).`,
   });
 
   const created = await getProjectByIdOrSlug(id);
@@ -1139,11 +1154,19 @@ export async function createFeatureWithFlow(
   if (!project) {
     throw new Error(`Project '${input.projectIdOrSlug}' not found.`);
   }
+  if (project.type === "kpp") {
+    throw new Error(`'${project.name}' is a KPP (personal project), which holds items, not features. Use kpp_add.`);
+  }
 
   const featureId = `feat_${crypto.randomBytes(5).toString("hex")}`;
-  const slug =
-    slugify(input.slug || input.title) ||
-    `feature-${crypto.randomBytes(2).toString("hex")}`;
+  const siblings = await db
+    .select({ slug: schema.features.slug })
+    .from(schema.features)
+    .where(eq(schema.features.projectId, project.id));
+  const slug = firstFreeSlug(
+    shortSlug(input.slug || input.title, 48) || "feature",
+    new Set(siblings.map((f) => f.slug))
+  );
 
   const stageTemplates =
     input.customStages && input.customStages.length > 0
@@ -1824,18 +1847,7 @@ export async function getProjectPermission(
   project: typeof schema.projects.$inferSelect | null;
 }> {
   await ensureDatabaseReady();
-  const rows = await db
-    .select()
-    .from(schema.projects)
-    .where(eq(schema.projects.slug, projectIdOrSlug));
-  const project =
-    rows[0] ??
-    (
-      await db
-        .select()
-        .from(schema.projects)
-        .where(eq(schema.projects.id, projectIdOrSlug))
-    )[0];
+  const project = await findProjectRow(projectIdOrSlug, userId);
 
   if (!project) {
     return { hasAccess: false, role: null, project: null };
@@ -2085,7 +2097,7 @@ export async function requestProjectAccess(
   await ensureDatabaseReady();
   const perm = await getProjectPermission(projectIdOrSlug, user.id);
   if (!perm.project) {
-    throw new Error("Project not found.");
+    throw new Error("Project not found. Use its full name: owner/project.");
   }
 
   if (perm.hasAccess) {
@@ -2245,55 +2257,71 @@ export async function removeProjectCollaborator(
   return { success: true };
 }
 
-export async function renameProject(
+/**
+ * Changes a project's name, short name (slug), or description. Renaming leaves
+ * the slug alone, so links and agents keep working; changing it is deliberate.
+ */
+export async function updateProjectDetails(
   projectIdOrSlug: string,
-  newName: string,
+  changes: { name?: string; slug?: string; description?: string },
   userId: string
 ): Promise<EnrichedProject> {
   await ensureDatabaseReady();
   const perm = await getProjectPermission(projectIdOrSlug, userId);
+  if (!perm.project) throw new Error("Project not found.");
   if (perm.role !== "owner") {
     throw new Error("Only the project owner can rename the project.");
   }
-  if (!perm.project) throw new Error("Project not found.");
 
-  const trimmed = newName.trim();
-  if (!trimmed) throw new Error("Project name cannot be empty.");
+  const others = (
+    await db
+      .select({ id: schema.projects.id, name: schema.projects.name, slug: schema.projects.slug })
+      .from(schema.projects)
+      .where(eq(schema.projects.ownerId, perm.project.ownerId))
+  ).filter((p) => p.id !== perm.project!.id);
+  const set: Partial<typeof schema.projects.$inferInsert> = {};
+  const summary: string[] = [];
 
-  const newSlug = slugify(trimmed);
-
-  // Enforce unique project name by creator
-  const duplicate = await db
-    .select()
-    .from(schema.projects)
-    .where(
-      and(
-        eq(schema.projects.ownerId, perm.project.ownerId),
-        sql`(LOWER(${schema.projects.name}) = LOWER(${trimmed}) OR ${schema.projects.slug} = ${newSlug})`,
-        sql`${schema.projects.id} != ${perm.project.id}`
-      )
-    );
-
-  if (duplicate.length > 0) {
-    throw new Error(`A project named '${trimmed}' already exists in your workspace.`);
+  if (changes.name !== undefined && changes.name.trim() !== perm.project.name) {
+    const name = changes.name.trim();
+    if (!name) throw new Error("Project name cannot be empty.");
+    if (others.some((p) => p.name.trim().toLowerCase() === name.toLowerCase())) {
+      throw new Error(`A project named '${name}' already exists in your workspace.`);
+    }
+    set.name = name;
+    summary.push(`name '${name}'`);
+  }
+  if (changes.slug !== undefined && changes.slug.trim().toLowerCase() !== perm.project.slug) {
+    const slug = shortSlug(changes.slug);
+    if (!slug) throw new Error("The short name needs at least one letter or number.");
+    if (others.some((p) => p.slug.toLowerCase() === slug)) {
+      throw new Error(`You already have a project with the short name '${slug}'.`);
+    }
+    set.slug = slug;
+    summary.push(`short name '${slug}'`);
+  }
+  if (changes.description !== undefined && changes.description.trim() !== perm.project.description) {
+    set.description = changes.description.trim();
+    summary.push("description");
   }
 
-  await db
-    .update(schema.projects)
-    .set({ name: trimmed, slug: newSlug, updatedAt: new Date() })
-    .where(eq(schema.projects.id, perm.project.id));
-
-  await db.insert(schema.activityLogs).values({
-    id: `act_${crypto.randomBytes(5).toString("hex")}`,
-    projectId: perm.project.id,
-    actorType: "human",
-    actorName: "Project Owner",
-    action: "Renamed Project",
-    details: `Renamed project to '${trimmed}' (${newSlug}).`,
-  });
+  if (summary.length > 0) {
+    await db
+      .update(schema.projects)
+      .set({ ...set, updatedAt: new Date() })
+      .where(eq(schema.projects.id, perm.project.id));
+    await db.insert(schema.activityLogs).values({
+      id: `act_${crypto.randomBytes(5).toString("hex")}`,
+      projectId: perm.project.id,
+      actorType: "human",
+      actorName: "Project Owner",
+      action: "Updated Project",
+      details: `Changed ${summary.join(", ")}.`,
+    });
+  }
 
   const updated = await getProjectByIdOrSlug(perm.project.id, userId);
-  if (!updated) throw new Error("Failed to load renamed project.");
+  if (!updated) throw new Error("Failed to load updated project.");
   return updated;
 }
 

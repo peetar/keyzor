@@ -1,4 +1,7 @@
+import type { ItemLink, ItemRepeat } from "@/lib/items/rules";
 import {
+  type AnyPgColumn,
+  index,
   pgTable,
   text,
   integer,
@@ -87,6 +90,8 @@ export const users = pgTable(
     agentNudgeSeenAt: timestamp("agent_nudge_seen_at"),
     pendingConnectProjectId: text("pending_connect_project_id"),
     pendingConnectExpiresAt: timestamp("pending_connect_expires_at"),
+    // IANA name. Decides what "today" is for KPPs; null = unknown (UTC).
+    timezone: text("timezone"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (t) => [uniqueIndex("users_username_unique_idx").on(t.username)]
@@ -108,6 +113,8 @@ export const apiKeys = pgTable("api_keys", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+export type ProjectType = "software" | "kpp";
+
 export const projects = pgTable(
   "projects",
   {
@@ -118,6 +125,8 @@ export const projects = pgTable(
     slug: text("slug").notNull(),
     name: text("name").notNull(),
     description: text("description").notNull().default(""),
+    // Set at creation, never changed. KPPs (personal projects) hold `items`; software projects hold `features`.
+    type: text("type").$type<ProjectType>().notNull().default("software"),
     shareEnabled: boolean("share_enabled").notNull().default(true),
     shareVersion: text("share_version").notNull(),
     defaultStages: jsonb("default_stages")
@@ -208,6 +217,36 @@ export const stageLinks = pgTable("stage_links", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+// Entries on a KPP, a Keyzor personal project (docs/plans/KEYZOR_KPP_SPEC.md §3)
+export const items = pgTable(
+  "items",
+  {
+    id: text("id").primaryKey(),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<"todo" | "goal">().notNull().default("todo"),
+    // The goal this is a step of. One level only.
+    parentId: text("parent_id").references((): AnyPgColumn => items.id, { onDelete: "set null" }),
+    title: text("title").notNull(),
+    notes: text("notes").notNull().default(""),
+    status: text("status").$type<"open" | "active" | "done" | "dropped">().notNull().default("open"),
+    priority: text("priority").$type<"low" | "normal" | "high">().notNull().default("normal"),
+    area: text("area"),
+    estimateMinutes: integer("estimate_minutes"),
+    surfaceOn: text("surface_on"), // YYYY-MM-DD: hidden until then
+    dueOn: text("due_on"), // YYYY-MM-DD: a real deadline
+    repeat: jsonb("repeat").$type<ItemRepeat>(),
+    links: jsonb("links").$type<ItemLink[]>().notNull().default([]),
+    lastCompletedAt: timestamp("last_completed_at"),
+    completedBy: text("completed_by"),
+    createdBy: text("created_by").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (t) => [index("items_project_status_idx").on(t.projectId, t.status)]
+);
+
 export const activityLogs = pgTable("activity_logs", {
   id: text("id").primaryKey(),
   projectId: text("project_id")
@@ -216,6 +255,7 @@ export const activityLogs = pgTable("activity_logs", {
   featureId: text("feature_id").references(() => features.id, {
     onDelete: "cascade",
   }),
+  itemId: text("item_id").references(() => items.id, { onDelete: "cascade" }),
   actorType: text("actor_type").notNull().default("agent"), // agent | human
   actorName: text("actor_name").notNull(),
   action: text("action").notNull(),

@@ -36,7 +36,9 @@ export async function GET(req: Request) {
       projects: projects.map((p) => ({
         id: p.id,
         slug: p.slug,
+        ref: p.ref,
         name: p.name,
+        type: p.type,
         description: p.description,
         feature_count: p.features.length,
         features_overview: p.features.map((f) => ({
@@ -61,7 +63,7 @@ export async function GET(req: Request) {
         {
           when_to_call: "To create a new feature flowchart during brainstorming",
           method: "POST",
-          endpoint: `${baseUrl}/api/v1/projects/${projects[0]?.slug || "project-slug"}/features`,
+          endpoint: `${baseUrl}/api/v1/projects/${projects.find((p) => p.type !== "kpp")?.id || "project-id"}/features`,
           example_body: {
             title: "New Feature Name",
             summary: "Scope summary from brainstorming",
@@ -97,11 +99,19 @@ export async function POST(req: Request) {
       );
     }
 
+    if (body.type !== undefined && body.type !== "software" && body.type !== "kpp") {
+      return NextResponse.json(
+        { ok: false, error: "Field 'type' must be 'software' or 'kpp'." },
+        { status: 400 }
+      );
+    }
+
     const baseUrl = getBaseUrl(req);
     const project = await createProject({
       name: body.name,
       description: body.description,
       slug: body.slug,
+      type: body.type,
       defaultStages: body.defaultStages,
       ownerId: caller.userId,
       ...getCallerAttribution(caller),
@@ -120,7 +130,7 @@ export async function POST(req: Request) {
           {
             when_to_call: "To add the first feature flowchart to this project",
             method: "POST",
-            endpoint: `${baseUrl}/api/v1/projects/${project.slug}/features`,
+            endpoint: `${baseUrl}/api/v1/projects/${project.id}/features`,
             example_body: {
               title: "Initial Feature",
               summary: "First milestone flow",

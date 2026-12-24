@@ -3,7 +3,7 @@
  * Client ID Metadata Documents (an https URL as client_id). Spec §4.3 tiers:
  *
  * | Client type        | Redirect URIs allowed                          |
- * | DCR (unknown)      | loopback only                                  |
+ * | DCR (unknown)      | loopback, or Antigravity's published callbacks |
  * | CIMD               | loopback, or https on the client_id's hostname |
  * | verified           | as registered                                  |
  */
@@ -13,7 +13,7 @@ import * as schema from "@/db/schema";
 import { CIMD_REFRESH_MS, KNOWN_CLIENT_DOMAINS } from "./config";
 import { generateId } from "./crypto";
 import { OAuthError } from "./errors";
-import { isHttpsRedirectOnHost, isLoopbackRedirectUri } from "./redirect-uris";
+import { isAllowedSelfRegisteredRedirectUri, isHttpsRedirectOnHost, isLoopbackRedirectUri } from "./redirect-uris";
 
 export type OAuthClient = typeof schema.oauthClients.$inferSelect;
 
@@ -40,7 +40,7 @@ function cleanClientName(raw: unknown, fallback: string): string {
   return (name || fallback).slice(0, MAX_CLIENT_NAME);
 }
 
-/** POST /oauth/register. Unknown self-registered clients may only use loopback redirects. */
+/** POST /oauth/register. Self-registered clients may only use loopback or allowlisted redirects. */
 export async function registerDynamicClient(body: Record<string, unknown>): Promise<OAuthClient> {
   await ensureDatabaseReady();
 
@@ -52,7 +52,7 @@ export async function registerDynamicClient(body: Record<string, unknown>): Prom
     throw new OAuthError("invalid_redirect_uri", `At most ${MAX_REDIRECT_URIS} redirect_uris are allowed.`);
   }
   for (const uri of redirectUris) {
-    if (typeof uri !== "string" || !isLoopbackRedirectUri(uri)) {
+    if (typeof uri !== "string" || !isAllowedSelfRegisteredRedirectUri(uri)) {
       throw new OAuthError(
         "invalid_redirect_uri",
         "Self-registered clients may only use loopback redirect URIs (http://127.0.0.1:<port>, http://localhost:<port>, http://[::1]:<port>). Hosted clients should use a Client ID Metadata Document."

@@ -185,6 +185,7 @@ export default async function DevicePage(props: {
         projects={defaults.projects}
         selectedProjectIds={defaults.selectedProjectIds}
         allProjects={false}
+        personalProject={defaults.personalProject}
         defaultLabel={defaultDeviceLabel(client, pending.deviceName)}
         isReconnect={false}
         error={get("consent_error")}

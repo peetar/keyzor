@@ -160,6 +160,8 @@ export function KeyzorDashboard({
   // Project Rename & Delete
   const [isEditingProjectName, setIsEditingProjectName] = useState(false);
   const [editProjectNameInput, setEditProjectNameInput] = useState("");
+  const [editProjectSlugInput, setEditProjectSlugInput] = useState("");
+  const [editProjectError, setEditProjectError] = useState<string | null>(null);
   const [showDeleteProjectConfirm, setShowDeleteProjectConfirm] = useState(false);
 
   // Active stage/feature quick editor
@@ -191,6 +193,23 @@ export function KeyzorDashboard({
   // New Project form state
   const [newProjName, setNewProjName] = useState("");
   const [newProjDesc, setNewProjDesc] = useState("");
+  const [newProjType, setNewProjType] = useState<"software" | "kpp">("software");
+  // Agents allowed on "all current and future projects" get a new KPP automatically.
+  const [allProjectAgents, setAllProjectAgents] = useState<string[]>([]);
+  useEffect(() => {
+    if (!showNewProjectModal || newProjType !== "kpp") return;
+    let cancelled = false;
+    fetch("/api/v1/agent-grants", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : { agents: [] }))
+      .then((json: { agents?: Array<{ label: string; allProjects: boolean; active: boolean }> }) => {
+        if (cancelled) return;
+        setAllProjectAgents((json.agents ?? []).filter((a) => a.active && a.allProjects).map((a) => a.label));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [showNewProjectModal, newProjType]);
 
   const currentProject =
     projects.find((p) => p.id === selectedProjectId) || projects[0];
@@ -294,12 +313,12 @@ export function KeyzorDashboard({
       const res = await fetch("/api/v1/projects");
       if (res.ok) {
         const listJson = await res.json();
-        const slugs: string[] = (listJson.data?.projects || []).map(
-          (p: { slug: string }) => p.slug
+        const ids: string[] = (listJson.data?.projects || []).map(
+          (p: { id: string }) => p.id
         );
         const fullList: EnrichedProject[] = [];
-        for (const s of slugs) {
-          const pr = await fetch(`/api/v1/projects/${s}`);
+        for (const id of ids) {
+          const pr = await fetch(`/api/v1/projects/${id}`);
           if (pr.ok) {
             const pj = await pr.json();
             if (pj.data?.project) fullList.push(pj.data.project);
@@ -619,7 +638,7 @@ export function KeyzorDashboard({
         .filter(Boolean)
         .map((name) => ({ name }));
 
-      await fetch(`/api/v1/projects/${currentProject.slug}/features`, {
+      await fetch(`/api/v1/projects/${currentProject.id}/features`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -655,6 +674,7 @@ export function KeyzorDashboard({
         body: JSON.stringify({
           name: newProjName.trim(),
           description: newProjDesc.trim(),
+          type: newProjType,
           actorName: userName,
           actorType: "human",
         }),
@@ -666,6 +686,7 @@ export function KeyzorDashboard({
       }
       setNewProjName("");
       setNewProjDesc("");
+      setNewProjType("software");
       setShowNewProjectModal(false);
       const createdProj = json.data?.project;
       if (createdProj) {
@@ -686,7 +707,7 @@ export function KeyzorDashboard({
     if (!currentProject) return;
     setIsLoading(true);
     try {
-      await fetch(`/api/v1/projects/${currentProject.slug}`, {
+      await fetch(`/api/v1/projects/${currentProject.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(options),
@@ -738,7 +759,7 @@ export function KeyzorDashboard({
     setJoinMessage(null);
     try {
       const slug = requestSlugInput.trim().toLowerCase();
-      const res = await fetch(`/api/v1/projects/${slug}/access-requests`, {
+      const res = await fetch(`/api/v1/projects/${encodeURIComponent(slug)}/access-requests`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),
@@ -762,7 +783,7 @@ export function KeyzorDashboard({
     setIsLoading(true);
     try {
       const res = await fetch(
-        `/api/v1/projects/${currentProject.slug}/invites`,
+        `/api/v1/projects/${currentProject.id}/invites`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -782,7 +803,7 @@ export function KeyzorDashboard({
     setIsLoading(true);
     try {
       const res = await fetch(
-        `/api/v1/projects/${currentProject.slug}/invites`,
+        `/api/v1/projects/${currentProject.id}/invites`,
         {
           method: "DELETE",
           headers: { "Content-Type": "application/json" },
@@ -805,7 +826,7 @@ export function KeyzorDashboard({
     setIsLoading(true);
     try {
       const res = await fetch(
-        `/api/v1/projects/${currentProject.slug}/access-requests/${requestId}`,
+        `/api/v1/projects/${currentProject.id}/access-requests/${requestId}`,
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
@@ -826,7 +847,7 @@ export function KeyzorDashboard({
     setIsLoading(true);
     try {
       const res = await fetch(
-        `/api/v1/projects/${currentProject.slug}/collaborators/${targetUserId}`,
+        `/api/v1/projects/${currentProject.id}/collaborators/${targetUserId}`,
         {
           method: "DELETE",
         }
@@ -843,12 +864,15 @@ export function KeyzorDashboard({
     if (!currentProject || !editProjectNameInput.trim()) return;
     setIsLoading(true);
     try {
-      const res = await fetch(`/api/v1/projects/${currentProject.slug}`, {
+      const res = await fetch(`/api/v1/projects/${currentProject.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: editProjectNameInput.trim() }),
+        body: JSON.stringify({ name: editProjectNameInput.trim(), slug: editProjectSlugInput.trim() || undefined }),
       });
-      if (res.ok) {
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        setEditProjectError(json.error || "Failed to update the project.");
+      } else {
         const json = await res.json();
         const renamed = json.data?.project;
         setIsEditingProjectName(false);
@@ -867,7 +891,7 @@ export function KeyzorDashboard({
     if (!currentProject) return;
     setIsLoading(true);
     try {
-      const res = await fetch(`/api/v1/projects/${currentProject.slug}`, {
+      const res = await fetch(`/api/v1/projects/${currentProject.id}`, {
         method: "DELETE",
       });
       if (res.ok) {
@@ -948,7 +972,7 @@ export function KeyzorDashboard({
             ) : mode === "feature" ? (
               <div className="flex items-center gap-2">
                 <Link
-                  href={`/${effectiveCreatorSlug}/${currentProject?.slug}`}
+                  href={`/${currentProject?.ref}`}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 hover:text-slate-900 text-xs font-semibold transition shadow-2xs"
                   title={`Back to project ${currentProject?.name || ""}`}
                 >
@@ -978,7 +1002,7 @@ export function KeyzorDashboard({
                 </Link>
                 {currentProject && (
                   <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 text-xs font-mono text-slate-700">
-                    <span className="text-slate-400 font-normal">{effectiveCreatorSlug} /</span>
+                    <span className="text-slate-400 font-normal">{currentProject.creatorSlug || effectiveCreatorSlug} /</span>
                     <span className="font-semibold text-slate-900">{currentProject.slug}</span>
                   </div>
                 )}
@@ -1163,7 +1187,9 @@ export function KeyzorDashboard({
                         <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-600">
                           <div className="flex items-center gap-3">
                             <span className="font-semibold text-slate-800">
-                              {p.features.length} feature{p.features.length === 1 ? "" : "s"}
+                              {p.type === "kpp"
+                                ? "Personal project (KPP)"
+                                : `${p.features.length} feature${p.features.length === 1 ? "" : "s"}`}
                             </span>
                             {completedCount > 0 && (
                               <span className="text-emerald-600 font-medium">
@@ -1172,7 +1198,7 @@ export function KeyzorDashboard({
                             )}
                           </div>
                           <span className="text-indigo-600 font-semibold group-hover:translate-x-0.5 transition-transform inline-flex items-center gap-1 text-xs">
-                            View Flowchart →
+                            {p.type === "kpp" ? "Open" : "View Flowchart"} →
                           </span>
                         </div>
                       </Link>
@@ -1214,7 +1240,7 @@ export function KeyzorDashboard({
               </p>
             </div>
             <Link
-              href={`/${effectiveCreatorSlug}/${currentProject.slug}`}
+              href={`/${currentProject.ref}`}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs transition"
             >
               <ArrowLeft className="w-4 h-4" />
@@ -1228,7 +1254,7 @@ export function KeyzorDashboard({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white border border-slate-200/90 rounded-2xl p-4 shadow-xs">
                 <div className="flex flex-wrap items-center gap-2">
                   <Link
-                    href={`/${effectiveCreatorSlug}/${currentProject.slug}`}
+                    href={`/${currentProject.ref}`}
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
@@ -1263,15 +1289,27 @@ export function KeyzorDashboard({
                 <div>
                   <div className="flex flex-wrap items-center gap-2.5">
                     {isEditingProjectName ? (
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <input
                           type="text"
                           value={editProjectNameInput}
                           onChange={(e) => setEditProjectNameInput(e.target.value)}
                           className="text-lg font-bold text-slate-900 border border-indigo-400 rounded-lg px-2.5 py-1 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
                           placeholder="Project name"
+                          aria-label="Project name"
                           autoFocus
                         />
+                        <label className="flex items-center text-xs font-mono text-slate-500">
+                          {currentProject.creatorSlug}/
+                          <input
+                            type="text"
+                            value={editProjectSlugInput}
+                            onChange={(e) => setEditProjectSlugInput(e.target.value)}
+                            aria-label="Short name used in links"
+                            title="Changing this breaks old links to the project"
+                            className="w-36 text-slate-900 border border-slate-300 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                          />
+                        </label>
                         <button
                           onClick={handleRenameProject}
                           className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 shadow-2xs"
@@ -1284,6 +1322,7 @@ export function KeyzorDashboard({
                         >
                           Cancel
                         </button>
+                        {editProjectError && <span role="alert" className="text-xs text-rose-700">{editProjectError}</span>}
                       </div>
                     ) : (
                       <div className="flex items-center gap-2">
@@ -1294,6 +1333,8 @@ export function KeyzorDashboard({
                           <button
                             onClick={() => {
                               setEditProjectNameInput(currentProject.name);
+                              setEditProjectSlugInput(currentProject.slug);
+                              setEditProjectError(null);
                               setIsEditingProjectName(true);
                             }}
                             className="p-1 rounded-md text-slate-400 hover:text-indigo-600 hover:bg-slate-100 transition"
@@ -1306,7 +1347,7 @@ export function KeyzorDashboard({
                     )}
 
                     <span className="text-xs font-mono text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200 font-medium">
-                      /{currentProject.slug}
+                      {currentProject.ref}
                     </span>
 
                     {isOwner ? (
@@ -1607,7 +1648,7 @@ export function KeyzorDashboard({
                               key={feat.id}
                               onClick={() => {
                                 if (mode === "project") {
-                                  router.push(`/${effectiveCreatorSlug}/${currentProject.slug}/${feat.slug}`);
+                                  router.push(`/${currentProject.ref}/${feat.slug}`);
                                 } else {
                                   const el = document.getElementById(`feature-card-${feat.id}`);
                                   if (el) {
@@ -2758,6 +2799,43 @@ export function KeyzorDashboard({
               </button>
             </div>
             <form onSubmit={handleCreateProject} className="space-y-3.5">
+              <fieldset>
+                <legend className="block text-xs font-mono uppercase text-slate-600 font-semibold mb-1">Type</legend>
+                <div className="grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      ["software", "Software project", "Feature flowcharts and timelines"],
+                      ["kpp", "Personal project (KPP)", "To-dos, reminders, and goals"],
+                    ] as const
+                  ).map(([value, label, hint]) => (
+                    <label
+                      key={value}
+                      className={`cursor-pointer rounded-lg border p-3 focus-within:ring-2 focus-within:ring-indigo-500 ${
+                        newProjType === value ? "border-indigo-500 bg-indigo-50" : "border-slate-300 bg-white hover:bg-slate-50"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="project_type"
+                        value={value}
+                        checked={newProjType === value}
+                        onChange={() => setNewProjType(value)}
+                        className="sr-only"
+                      />
+                      <span className="block text-sm font-semibold text-slate-900">{label}</span>
+                      <span className="block text-xs text-slate-600">{hint}</span>
+                    </label>
+                  ))}
+                </div>
+                {newProjType === "kpp" && (
+                  <p className="text-xs text-slate-600 mt-2">
+                    Private to you, with no public share link.{" "}
+                    {allProjectAgents.length > 0
+                      ? `These agents can use all your projects, so they'll have access right away: ${allProjectAgents.join(", ")}.`
+                      : "Give each agent access with the Agents button on its page."}
+                  </p>
+                )}
+              </fieldset>
               <div>
                 <label className="block text-xs font-mono uppercase text-slate-600 font-semibold mb-1">
                   Project Name *
@@ -2767,19 +2845,19 @@ export function KeyzorDashboard({
                   required
                   value={newProjName}
                   onChange={(e) => setNewProjName(e.target.value)}
-                  placeholder="e.g. Mobile App v3 Rebuild"
+                  placeholder={newProjType === "kpp" ? "e.g. Errands" : "e.g. Mobile App v3 Rebuild"}
                   className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-2xs"
                 />
               </div>
               <div>
                 <label className="block text-xs font-mono uppercase text-slate-600 font-semibold mb-1">
-                  Description
+                  {newProjType === "kpp" ? "What's it for?" : "Description"}
                 </label>
                 <textarea
                   rows={2}
                   value={newProjDesc}
                   onChange={(e) => setNewProjDesc(e.target.value)}
-                  placeholder="High-level architectural goals..."
+                  placeholder={newProjType === "kpp" ? "e.g. Errands, house, and car. Agents read this to pick the right KPP." : "High-level architectural goals..."}
                   className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-2xs"
                 />
               </div>
@@ -2856,7 +2934,7 @@ export function KeyzorDashboard({
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
-                Request Access by Slug
+                Request Access by Name
               </button>
             </div>
 
@@ -2913,18 +2991,18 @@ export function KeyzorDashboard({
               <form onSubmit={handleRequestAccess} className="space-y-3.5">
                 <div>
                   <label className="block text-xs font-mono uppercase text-slate-600 font-semibold mb-1">
-                    Project Slug or ID *
+                    Project Full Name *
                   </label>
                   <input
                     type="text"
                     required
                     value={requestSlugInput}
                     onChange={(e) => setRequestSlugInput(e.target.value)}
-                    placeholder="e.g. keyzor-product-roadmap"
+                    placeholder="e.g. alice/product-roadmap"
                     className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-2xs"
                   />
                   <p className="text-[11px] text-slate-500 mt-1">
-                    The project owner will receive an access request notification in their dashboard.
+                    That&rsquo;s owner/project, as in the project&rsquo;s web address. The project owner will receive an access request notification in their dashboard.
                   </p>
                 </div>
                 <div className="flex justify-end gap-2 pt-2">

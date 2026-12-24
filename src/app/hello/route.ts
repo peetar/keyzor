@@ -5,7 +5,7 @@ import {
   hasLegacyKeyBearer,
   KEYZOR_SKILL_VERSION,
 } from "@/lib/api/skill-version";
-import { generateCliSkillMarkdown, generateMcpSkillMarkdown } from "@/lib/mcp/skill";
+import { generateCliSkillMarkdown, generateKppSkillMarkdown, generateMcpSkillMarkdown } from "@/lib/mcp/skill";
 import { buildAgentSetupSnippets, getMcpUrl } from "@/lib/mcp/setup";
 
 function getBaseUrl(req: Request): string {
@@ -53,8 +53,11 @@ export async function GET(req: Request) {
 
   // The public, secret-free MCP skill (v3). Any Authorization header is ignored.
   // ?via=cli serves the variant for agents without MCP support (uses the keyzor CLI).
+  // ?for=kpp serves the small personal-project skill.
   const setupMarkdown =
-    url.searchParams.get("via") === "cli" ? generateCliSkillMarkdown(baseUrl) : generateMcpSkillMarkdown(baseUrl);
+    url.searchParams.get("for") === "kpp"
+      ? generateKppSkillMarkdown(baseUrl)
+      : url.searchParams.get("via") === "cli" ? generateCliSkillMarkdown(baseUrl) : generateMcpSkillMarkdown(baseUrl);
 
   if (format === "json" || accept === "application/json") {
     return NextResponse.json(
@@ -116,26 +119,9 @@ export async function GET(req: Request) {
       <p>Agents connect through the KEYZOR MCP server and you approve them in your browser. Pick the projects they may update, and revoke them any time.</p>
     </div>
 
-    <ol class="space-y-4 text-xs text-slate-700">
-      <li class="flex items-start gap-3">
-        <span class="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 font-bold flex items-center justify-center shrink-0">1</span>
-        <div>
-          <strong class="text-slate-900">Log In:</strong> Sign in with your GitHub account to access your workspace.
-        </div>
-      </li>
-      <li class="flex items-start gap-3">
-        <span class="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 font-bold flex items-center justify-center shrink-0">2</span>
-        <div>
-          <strong class="text-slate-900">Create a Project:</strong> If you don't have one yet, click &ldquo;Create Project&rdquo; on the homepage.
-        </div>
-      </li>
-      <li class="flex items-start gap-3">
-        <span class="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 font-bold flex items-center justify-center shrink-0">3</span>
-        <div>
-          <strong class="text-slate-900">Connect your agent:</strong> Click the <em>Agents</em> button on a project and copy the setup command for Claude Code, Gemini CLI, or Cursor. For Claude Code: <code class="font-mono bg-slate-100 px-1 rounded">claude mcp add --transport http keyzor ${getMcpUrl(baseUrl)}</code>
-        </div>
-      </li>
-    </ol>
+    <p class="text-xs text-slate-700 leading-relaxed">
+      Setting up Claude, Antigravity, or another app? <a href="/start" class="font-semibold text-indigo-600 hover:text-indigo-800">Follow the steps for your app</a>. This address (<code class="font-mono bg-slate-100 px-1 rounded">/hello</code>) is the version agents read.
+    </p>
 
     <div class="pt-4 border-t border-slate-200 flex items-center justify-between">
       <a href="/" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs transition">

@@ -14,9 +14,11 @@ export interface ConsentFormProps {
   destination: React.ReactNode;
   userName: string;
   scopes: Array<{ id: string; description: string; checked: boolean }>;
-  projects: Array<{ id: string; name: string; slug: string }>;
+  projects: Array<{ id: string; name: string; ref: string }>;
   selectedProjectIds: string[];
   allProjects: boolean;
+  /** Offers to create the user's first KPP; null when they already have one. */
+  personalProject: { checked: boolean } | null;
   defaultLabel: string;
   isReconnect: boolean;
   error: string | null;
@@ -77,6 +79,22 @@ export function ConsentForm(props: ConsentFormProps) {
 
       <fieldset className="space-y-2.5">
         <legend className="text-xs font-semibold text-slate-800 mb-2">On these projects:</legend>
+        {props.personalProject && (
+          <label className="flex items-start gap-2.5 rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 text-xs text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              name="create_personal_project"
+              defaultChecked={props.personalProject.checked}
+              className="mt-0.5 accent-indigo-600"
+            />
+            <span>
+              <span className="font-semibold text-slate-900">Create a personal project for me</span>
+              <span className="block text-slate-600 mt-0.5">
+                A private list called &ldquo;Personal&rdquo; for to-dos, reminders, and goals. This agent can use it right away.
+              </span>
+            </span>
+          </label>
+        )}
         <div className="flex flex-wrap gap-4 text-xs text-slate-700">
           <label className="flex items-center gap-1.5 cursor-pointer">
             <input
@@ -104,7 +122,7 @@ export function ConsentForm(props: ConsentFormProps) {
         {mode === "selected" && (
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 max-h-48 overflow-y-auto space-y-1.5">
             {props.projects.length === 0 && (
-              <p className="text-xs text-slate-500">You don&rsquo;t have any projects yet. Create one first, or choose all projects.</p>
+              <p className="text-xs text-slate-500">You don&rsquo;t have any other projects yet.</p>
             )}
             {props.projects.map((p) => (
               <label key={p.id} className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
@@ -116,7 +134,7 @@ export function ConsentForm(props: ConsentFormProps) {
                   className="accent-indigo-600"
                 />
                 <span className="font-medium text-slate-900">{p.name}</span>
-                <span className="font-mono text-slate-400">{p.slug}</span>
+                <span className="font-mono text-slate-400">{p.ref}</span>
               </label>
             ))}
           </div>

@@ -30,6 +30,7 @@ export async function submitDeviceConsent(formData: FormData) {
         scopes: formData.getAll("scope").map(String),
         allProjects: formData.get("project_mode") === "all",
         projectIds: formData.getAll("project_id").map(String),
+        createPersonalProject: formData.get("create_personal_project") === "on",
         label: String(formData.get("label") || ""),
       },
     });

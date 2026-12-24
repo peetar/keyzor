@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
-import { getProjectPermission } from "@/lib/services/lifecycle-service";
+import { AmbiguousRefError, getProjectPermission } from "@/lib/services/lifecycle-service";
 import type { AgentScope } from "@/lib/oauth/config";
 import type { ResolvedCaller } from "@/lib/api/auth-helper";
 
@@ -10,7 +10,7 @@ type Project = NonNullable<Permission["project"]>;
 
 export type ProjectAccessResult =
   | { ok: true; project: Project; role: "owner" | "editor" }
-  | { ok: false; status: 403 | 404; error: string };
+  | { ok: false; status: 403 | 404 | 409; error: string };
 
 /** True when an agent caller's grant includes the scope (session / legacy key callers always pass). */
 export function callerHasScope(caller: ResolvedCaller, scope: AgentScope): boolean {
@@ -37,7 +37,13 @@ export async function authorizeProjectAction(
   projectIdOrSlug: string,
   scope: AgentScope
 ): Promise<ProjectAccessResult> {
-  const perm = await getProjectPermission(projectIdOrSlug, caller.userId);
+  let perm: Permission;
+  try {
+    perm = await getProjectPermission(projectIdOrSlug, caller.userId);
+  } catch (e) {
+    if (e instanceof AmbiguousRefError) return { ok: false, status: 409, error: e.message };
+    throw e;
+  }
   if (!perm.project) return { ok: false, status: 404, error: `Project '${projectIdOrSlug}' not found.` };
   if (!perm.hasAccess || !perm.role) {
     return { ok: false, status: 403, error: `Access denied to project '${projectIdOrSlug}'.` };

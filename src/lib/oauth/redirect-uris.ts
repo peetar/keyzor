@@ -17,6 +17,22 @@ export function isLoopbackRedirectUri(uri: string): boolean {
   return Boolean(u && u.protocol === "http:" && LOOPBACK_HOSTS.has(u.hostname) && !u.hash);
 }
 
+/**
+ * Hosted callbacks a self-registered client may use besides loopback, matched
+ * exactly. Google publishes these two for Antigravity (older IDE versions and
+ * Remote Agents self-register): https://antigravity.google/docs/build-mcp-servers/
+ * Only add addresses whose owner documents them: anyone can register a client
+ * that uses one, so sign-in codes sent there must be safe with that owner.
+ */
+const HOSTED_SELF_REGISTERED_REDIRECT_URIS = new Set([
+  "https://antigravity.google/oauth-callback",
+  "https://antigravity.google.com/oauth/callback",
+]);
+
+export function isAllowedSelfRegisteredRedirectUri(uri: string): boolean {
+  return isLoopbackRedirectUri(uri) || HOSTED_SELF_REGISTERED_REDIRECT_URIS.has(uri);
+}
+
 /** https on exactly the given hostname (no fragment). */
 export function isHttpsRedirectOnHost(uri: string, hostname: string): boolean {
   const u = parse(uri);

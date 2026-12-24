@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getFeatureByIdOrSlug } from "@/lib/services/lifecycle-service";
+import { AmbiguousRefError, findFeatureForUser } from "@/lib/services/lifecycle-service";
 import { authorizeProjectRequest } from "@/lib/api/project-access";
 import {
   buildFeatureGuidance,
@@ -32,7 +32,13 @@ export async function GET(
   }
 
   const { featureId } = await context.params;
-  const feature = await getFeatureByIdOrSlug(featureId);
+  let feature;
+  try {
+    feature = await findFeatureForUser(featureId, caller.userId);
+  } catch (e) {
+    if (e instanceof AmbiguousRefError) return NextResponse.json({ ok: false, error: e.message }, { status: 409 });
+    throw e;
+  }
 
   if (!feature) {
     return NextResponse.json(

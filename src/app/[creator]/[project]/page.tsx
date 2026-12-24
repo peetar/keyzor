@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { auth } from "@/auth";
 import { getProjectByCreatorAndSlug } from "@/lib/services/lifecycle-service";
 import { KeyzorDashboard } from "@/components/keyzor-dashboard";
+import { KppPage } from "@/components/kpp-page";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +13,7 @@ interface ProjectPageProps {
     creator: string;
     project: string;
   }>;
+  searchParams: Promise<{ view?: string; month?: string }>;
 }
 
 export default async function ProjectPage(props: ProjectPageProps) {
@@ -31,6 +33,22 @@ export default async function ProjectPage(props: ProjectPageProps) {
 
   if (!projectData) {
     notFound();
+  }
+  // Old aliases (a previous username, different capitals) go to the current URL.
+  if (projectData.ref !== `${decodeURIComponent(creator)}/${decodeURIComponent(projectSlug)}`) {
+    redirect(`/${projectData.ref}`);
+  }
+
+  if (projectData.type === "kpp") {
+    const { view, month } = await props.searchParams;
+    return (
+      <KppPage
+        project={projectData}
+        userId={session.user.id}
+        calendar={view === "calendar"}
+        month={typeof month === "string" ? month : undefined}
+      />
+    );
   }
 
   const cookieStore = await cookies();

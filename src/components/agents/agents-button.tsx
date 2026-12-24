@@ -128,10 +128,10 @@ export function AgentsButton({ project }: Props) {
               </button>
             </div>
             <div className="space-y-1.5">
-              <h3 className="text-base font-bold text-slate-900">Let your coding agent keep this flowchart current</h3>
+              <h3 className="text-base font-bold text-slate-900">Let your agents work with this project</h3>
               <p className="text-xs text-slate-600 leading-relaxed">
                 Connect Claude Code, Gemini, Cursor, or the Keyzor CLI so your agent can update{" "}
-                <strong className="text-slate-900">{project.name}</strong>&rsquo;s flowchart as you work. No API keys to copy.
+                <strong className="text-slate-900">{project.name}</strong> as you work. No API keys to copy.
               </p>
             </div>
             <div className="flex justify-end gap-2">
