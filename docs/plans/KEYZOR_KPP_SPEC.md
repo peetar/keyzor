@@ -192,7 +192,7 @@ Errands                               [Agents] [Share]
 
 - **Private by default.** New projects currently start with their public share link enabled and an invite code already created. KPPs get neither. They have no public share page at all; sharing means inviting a collaborator.
 - **Each device must be given access.** Connections cover only the projects you picked, so open **Agents** on the new KPP and add each device. Connections set to "all current and future projects" get it automatically, and the creation screen will name them.
-- **Phone and web agents should work, but are untested.** Anthropic's docs say Claude on the web, desktop, and phone identifies itself with a client metadata document when a server advertises support, which Keyzor does. Add Keyzor once as a custom connector, then approve it. OpenAI documents the same method for ChatGPT. Antigravity on a phone hasn't been checked.
+- **Phone and web agents should work, but are untested.** Anthropic's docs say Claude on the web, desktop, and phone identifies itself with a client metadata document when a server advertises support, which Keyzor does. Add Keyzor once as a custom connector, then approve it. OpenAI documents the same method for ChatGPT. Antigravity's live metadata document passes Keyzor's checks (2026-12-23), but a real sign-in hasn't been tried. New users start at `/start`: signing in creates their account, and the approval screen creates their first KPP.
 - **Connections expire** after 90 days unused, and after a year regardless. The KPP itself is unaffected, but a device you rarely use will need reconnecting.
 
 ## 8. Reminders that reach you

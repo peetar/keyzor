@@ -6,8 +6,8 @@ import { RATE_LIMITS, enforceRateLimit, getClientIp } from "@/lib/oauth/rate-lim
 export const dynamic = "force-dynamic";
 
 /**
- * RFC 7591 Dynamic Client Registration. Public clients only, loopback redirect
- * URIs only (spec §4.3). Rate-limited per IP.
+ * RFC 7591 Dynamic Client Registration. Public clients only; redirect URIs must
+ * be loopback or allowlisted (spec §4.3). Rate-limited per IP.
  */
 export async function POST(req: Request) {
   try {

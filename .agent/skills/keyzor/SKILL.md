@@ -16,22 +16,27 @@ If KEYZOR tools (`whoami`, `list_projects`, …) are available, you're connected
 
 If they aren't, ask the user to connect you (one time per machine):
 
-- **Claude Code**: Run in a terminal, then type /mcp in Claude Code and choose keyzor → Authenticate. Your browser opens to approve it.
+- **Claude Code**: Run this in a terminal. Type /mcp in Claude Code and choose keyzor → Authenticate. Your browser opens.
 
   ```
   claude mcp add --transport http keyzor https://keyzor.vercel.app/mcp
   ```
-- **Claude app (web, desktop, phone)**: On claude.ai or in the desktop app, open Settings → Connectors → Add custom connector and paste this address. After you approve it, it also works in the phone app on the same account.
+- **Claude app (web, desktop, phone)**: On claude.ai or in the desktop app, open Customize → Connectors. Click Add → Custom → Web, name it Keyzor, and paste this address. Connect it. Your browser opens. The phone app can't add it, but once it's connected it works there too, on the same Claude account.
 
   ```
   https://keyzor.vercel.app/mcp
   ```
-- **Gemini CLI**: Run in a terminal, then run /mcp auth keyzor inside Gemini CLI. Your browser opens to approve it.
+- **Antigravity**: Open Plugins → Installed → MCP Servers and click +, then + Custom. Paste this address, click Continue, then Add. Click Authenticate next to keyzor. Your browser opens. If you don't see MCP Servers, set Settings → General → Interface Layout to Software Engineering. In the Antigravity CLI, run agy mcp add keyzor https://keyzor.vercel.app/mcp, then type /mcp and choose Authenticate.
+
+  ```
+  https://keyzor.vercel.app/mcp
+  ```
+- **Gemini CLI**: Run this in a terminal. Run /mcp auth keyzor inside Gemini CLI. Your browser opens.
 
   ```
   gemini mcp add --transport http keyzor https://keyzor.vercel.app/mcp
   ```
-- **Cursor**: Add to ~/.cursor/mcp.json (or .cursor/mcp.json in the repo). Cursor prompts you to sign in on first use.
+- **Cursor**: Add this to ~/.cursor/mcp.json (or .cursor/mcp.json in the repo). Cursor prompts you to sign in on first use.
 
   ```
   {
@@ -42,7 +47,7 @@ If they aren't, ask the user to connect you (one time per machine):
     }
   }
   ```
-- **Other MCP client**: Add this as a remote (Streamable HTTP) MCP server. Sign-in uses OAuth in your browser; there's no key to paste.
+- **Other MCP client**: Add this as a remote (Streamable HTTP) MCP server. Sign in when your browser opens. There's no key to paste.
 
   ```
   https://keyzor.vercel.app/mcp

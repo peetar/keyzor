@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { AlertCircle } from "lucide-react";
 import { auth } from "@/auth";
+import { isLoopbackRedirectUri } from "@/lib/oauth/redirect-uris";
 import { describeClientTrust } from "@/lib/oauth/clients";
 import { getPublicBaseUrlFromHeaders, SCOPE_DESCRIPTIONS, ALL_AGENT_SCOPES } from "@/lib/oauth/config";
 import { getConsentDefaults, validateAuthorizeRequest } from "@/lib/oauth/service";
@@ -78,7 +79,7 @@ export default async function AuthorizePage(props: {
         destination={
           <>
             Sends you back to <code className="font-mono text-slate-700">{new URL(request.redirectUri).host}</code>
-            {trust.tier === "unverified" && " (your own computer)"}.
+            {isLoopbackRedirectUri(request.redirectUri) && " (your own computer)"}.
           </>
         }
         userName={session.user.name || session.user.email || "you"}
@@ -90,6 +91,7 @@ export default async function AuthorizePage(props: {
         projects={defaults.projects}
         selectedProjectIds={defaults.selectedProjectIds}
         allProjects={defaults.allProjects}
+        personalProject={defaults.personalProject}
         defaultLabel={defaults.label ?? request.client.clientName}
         isReconnect={defaults.isReconnect}
         error={consentError}

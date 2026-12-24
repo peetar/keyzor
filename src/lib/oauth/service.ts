@@ -6,7 +6,7 @@
 import { and, desc, eq, inArray, isNull, lt } from "drizzle-orm";
 import { db, ensureDatabaseReady } from "@/db";
 import * as schema from "@/db/schema";
-import { listProjects } from "@/lib/services/lifecycle-service";
+import { ensurePersonalKpp, listProjects } from "@/lib/services/lifecycle-service";
 import {
   ACCESS_TOKEN_TTL_MS,
   ALL_AGENT_SCOPES,
@@ -66,7 +66,7 @@ function appendParams(uri: string, params: Record<string, string | null | undefi
 
 async function getAccessibleProjects(userId: string) {
   const projects = await listProjects(userId);
-  return projects.map((p) => ({ id: p.id, name: p.name, slug: p.slug, ref: p.ref }));
+  return projects.map((p) => ({ id: p.id, name: p.name, slug: p.slug, ref: p.ref, type: p.type, ownerId: p.ownerId }));
 }
 
 // ─── Authorization requests ─────────────────────────────────────────────────
@@ -167,6 +167,12 @@ export interface ConsentDefaults {
   scopes: AgentScope[] | null; // null = use the request's scopes
   label: string | null;
   isReconnect: boolean;
+  /**
+   * The "Create a personal project for me" checkbox. Null (hidden) once the user
+   * owns a KPP. Ticked only for people with no projects at all, so connecting an
+   * agent to existing work never makes a project they didn't ask for.
+   */
+  personalProject: { checked: boolean } | null;
 }
 
 /**
@@ -182,6 +188,9 @@ export async function getConsentDefaults(
   await ensureDatabaseReady();
   const projects = await getAccessibleProjects(userId);
   const accessibleIds = new Set(projects.map((p) => p.id));
+  const personalProject = projects.some((p) => p.type === "kpp" && p.ownerId === userId)
+    ? null
+    : { checked: projects.length === 0 };
 
   const [existing] =
     opts.reconnect === false
@@ -205,6 +214,7 @@ export async function getConsentDefaults(
       scopes: existing.scopes.filter((s): s is AgentScope => (ALL_AGENT_SCOPES as string[]).includes(s)),
       label: existing.label,
       isReconnect: true,
+      personalProject,
     };
   }
 
@@ -224,6 +234,7 @@ export async function getConsentDefaults(
     scopes: null,
     label: null,
     isReconnect: false,
+    personalProject,
   };
 }
 
@@ -234,6 +245,7 @@ export interface ApproveInput {
   scopes: string[];
   allProjects: boolean;
   projectIds: string[];
+  createPersonalProject?: boolean;
   label: string;
 }
 
@@ -245,6 +257,8 @@ export interface ConsentChoices {
   scopes: string[];
   allProjects: boolean;
   projectIds: string[];
+  /** Also create the user's first KPP and include it in the grant. */
+  createPersonalProject?: boolean;
   label: string;
 }
 
@@ -271,9 +285,11 @@ export async function saveConsentGrant(input: {
   }
 
   const accessible = new Set((await getAccessibleProjects(userId)).map((p) => p.id));
+  const personalId = choices.createPersonalProject ? await ensurePersonalKpp(userId) : null;
+  if (personalId) accessible.add(personalId);
   const projectIds = choices.allProjects
     ? []
-    : Array.from(new Set(choices.projectIds)).filter((id) => accessible.has(id));
+    : Array.from(new Set(personalId ? [...choices.projectIds, personalId] : choices.projectIds)).filter((id) => accessible.has(id));
   if (!choices.allProjects && projectIds.length === 0) {
     throw new OAuthError("invalid_request", "Choose at least one project.");
   }
@@ -331,7 +347,13 @@ export async function approveAuthorization(input: ApproveInput): Promise<string>
   const grantId = await saveConsentGrant({
     userId,
     client: request.client,
-    choices: { scopes: input.scopes, allProjects: input.allProjects, projectIds: input.projectIds, label: input.label },
+    choices: {
+      scopes: input.scopes,
+      allProjects: input.allProjects,
+      projectIds: input.projectIds,
+      createPersonalProject: input.createPersonalProject,
+      label: input.label,
+    },
     reuseExisting: true,
   });
   const now = new Date();

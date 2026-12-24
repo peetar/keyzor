@@ -175,7 +175,7 @@ keyzor_skill_version: ${KEYZOR_SKILL_VERSION}
 ${KEYZOR_KPP_RULES_MD}
 ## Connecting
 
-If tools named \`kpp_…\` are available, you're connected. If not, show the user the option for the app they're using. They approve it once per app in their browser and choose which KPPs it can use. This skill contains no secrets: never ask for a key or password.
+If tools named \`kpp_…\` are available, you're connected. If not, show the user the option for the app they're using. They approve it once per app in their browser and choose which KPPs it can use. If they're new to KEYZOR, signing in with Google or GitHub there creates their account; tell them to leave "Create a personal project for me" ticked. The same steps are at ${baseUrl}/start. This skill contains no secrets: never ask for a key or password.
 
 ${setup}
 

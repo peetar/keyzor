@@ -355,6 +355,7 @@ export const RESERVED_USERNAMES = new Set([
   "login",
   "join",
   "hello",
+  "start",
   "share",
   "settings",
   "project",
@@ -999,6 +1000,34 @@ export async function getFeatureByIdOrSlug(
         ? feature.updatedAt.toISOString()
         : String(feature.updatedAt),
   };
+}
+
+/**
+ * The KPP made from the "Create a personal project for me" checkbox when an
+ * agent is approved. Submitting twice reuses the one made the first time.
+ */
+export async function ensurePersonalKpp(userId: string): Promise<string> {
+  await ensureDatabaseReady();
+  const owned = await db
+    .select({ id: schema.projects.id, name: schema.projects.name, type: schema.projects.type })
+    .from(schema.projects)
+    .where(eq(schema.projects.ownerId, userId));
+  const names = ["Personal", "Personal to-dos"];
+  const existing = owned.find((p) => p.type === "kpp" && names.includes(p.name));
+  if (existing) return existing.id;
+
+  const taken = new Set(owned.map((p) => p.name.trim().toLowerCase()));
+  const [user] = await db.select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, userId));
+  const project = await createProject({
+    name: names.find((n) => !taken.has(n.toLowerCase())) ?? `Personal ${owned.length + 1}`,
+    description: "Everyday to-dos, reminders, and goals.",
+    type: "kpp",
+    ownerId: userId,
+    actorName: user?.name || "Owner",
+    actorType: "human",
+    actorUserId: userId,
+  });
+  return project.id;
 }
 
 export async function createProject(input: {

@@ -1,5 +1,6 @@
 import React from "react";
 import { auth, signIn, oauthStatus } from "@/auth";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Github, Globe, ShieldCheck, Lock } from "lucide-react";
 import { sanitizeCallbackUrl } from "@/lib/oauth/config";
@@ -71,6 +72,13 @@ export default async function LoginPage(props: {
             </button>
           </form>
         </div>
+
+        <p className="text-center text-xs text-slate-600">
+          New here? Signing in creates your account.{" "}
+          <Link href="/start" className="font-semibold text-indigo-600 hover:text-indigo-800">
+            How to connect your AI app
+          </Link>
+        </p>
 
         {/* Security Notice */}
         <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-1.5">

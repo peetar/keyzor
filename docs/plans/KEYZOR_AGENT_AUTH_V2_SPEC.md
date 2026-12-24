@@ -115,11 +115,13 @@ The skill file for non-MCP agents tells the agent to use the CLI and **never rea
 
   | Client type | Redirect URIs allowed | Shown on consent |
   | :--- | :--- | :--- |
-  | Self-registered (DCR), unknown | **Loopback only** (`http://127.0.0.1:*`, `http://localhost:*`) | Name + "⚠ name provided by the app, not verified" |
+  | Self-registered (DCR), unknown | **Loopback** (`http://127.0.0.1:*`, `http://localhost:*`), or one of Antigravity's two published callbacks, matched exactly | Name + "⚠ name provided by the app, not verified" |
   | Client ID Metadata Document (`client_id` is an `https://` URL) | Loopback, or `https` URIs on the same domain as the `client_id` URL | Name + "from <domain>" |
   | Known domain, or manually approved by a Keyzor admin | As registered | Name + "✓ verified" badge |
 
   Loopback-only for unknown clients defeats link phishing: a malicious consent link can only deliver the code to the victim's own machine, never to the attacker. Every local agent (Claude Code, Gemini CLI, Cursor, Windsurf, Antigravity, the Keyzor CLI) works unchanged. Hosted web agents need a metadata URL or manual approval. The "known domains" list starts empty and is only used for the badge.
+  **Antigravity (added 2026-12-23):** current versions use Google's metadata document, which the second row already covers. IDE versions before 2.6.0 and Remote Agents self-register instead, with `https://antigravity.google/oauth-callback` or `https://antigravity.google.com/oauth/callback`. Those two are allowlisted in `redirect-uris.ts`. Codes sent there reach Google, not whoever made the link. Add another address only when its owner documents it.
+- **Personal project checkbox (added 2026-12-23):** people who own no KPP are offered "Create a personal project for me", ticked only if they have no projects at all. It creates a KPP called "Personal" and adds it to this grant, so a new user's first reminder works right away.
 - The user can edit the display label. It is stored on the grant and used for attribution.
 
 ### 4.4 Connected Agents (account settings)
@@ -321,7 +323,7 @@ Expired rows in `agent_tokens` and `oauth_pending_authorizations` are deleted by
 | :--- | :--- |
 | `GET /.well-known/oauth-protected-resource` (and `/mcp` variant) | RFC 9728 metadata: resource identifier, `authorization_servers`, supported scopes |
 | `GET /.well-known/oauth-authorization-server` | RFC 8414 metadata: endpoints, `code_challenge_methods_supported: ["S256"]`, grant types, CIMD support flag |
-| `POST /oauth/register` | Dynamic Client Registration (RFC 7591). Rate-limited. **Loopback redirect URIs only** (`http://127.0.0.1:*`, `http://localhost:*`); see the trust tiers in §4.3. |
+| `POST /oauth/register` | Dynamic Client Registration (RFC 7591). Rate-limited. Loopback redirect URIs (`http://127.0.0.1:*`, `http://localhost:*`) or Antigravity's published callbacks only; see the trust tiers in §4.3. |
 | `GET /oauth/authorize` | Validates the request, requires a session, renders the consent page |
 | `POST /oauth/authorize` | Consent decision. Creates or updates the grant, issues the auth code, redirects. |
 | `POST /oauth/token` | `authorization_code`, `refresh_token`, and `device_code` grants |
@@ -440,7 +442,7 @@ Recommendation: **build in-house**. Keyzor's model (one user, a few scopes, proj
 
 - [ ] PKCE `S256` required on every authorization-code request; `plain` rejected.
 - [ ] Redirect URIs matched exactly, except that loopback URIs may use any port (RFC 8252).
-- [ ] Self-registered (DCR) clients rejected if any redirect URI is not loopback; CIMD clients' `https` redirect URIs must share the `client_id` URL's domain.
+- [ ] Self-registered (DCR) clients rejected if any redirect URI is neither loopback nor allowlisted; CIMD clients' `https` redirect URIs must share the `client_id` URL's domain.
 - [ ] `resource` parameter required and validated; tokens rejected at the wrong audience.
 - [ ] Auth codes single-use and expire in 60 seconds. Replaying a code revokes the tokens it issued.
 - [ ] Refresh token rotation with reuse detection that revokes the whole grant.
