@@ -14,7 +14,7 @@ export interface ConsentFormProps {
   destination: React.ReactNode;
   userName: string;
   scopes: Array<{ id: string; description: string; checked: boolean }>;
-  projects: Array<{ id: string; name: string; slug: string }>;
+  projects: Array<{ id: string; name: string; ref: string }>;
   selectedProjectIds: string[];
   allProjects: boolean;
   defaultLabel: string;
@@ -116,7 +116,7 @@ export function ConsentForm(props: ConsentFormProps) {
                   className="accent-indigo-600"
                 />
                 <span className="font-medium text-slate-900">{p.name}</span>
-                <span className="font-mono text-slate-400">{p.slug}</span>
+                <span className="font-mono text-slate-400">{p.ref}</span>
               </label>
             ))}
           </div>

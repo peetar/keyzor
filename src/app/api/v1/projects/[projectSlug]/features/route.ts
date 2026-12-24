@@ -62,7 +62,7 @@ export async function GET(
         {
           when_to_call: "To advance a feature stage or attach a link (design.md, PR, staging URL)",
           method: "PATCH",
-          endpoint: `${baseUrl}/api/v1/features/${project.features[0]?.slug || "feature-slug"}/status`,
+          endpoint: `${baseUrl}/api/v1/features/${project.features[0]?.id || "feature-id"}/status`,
           example_body: {
             action: "advance",
             currentOwner: "India Dev Team",
@@ -158,7 +158,7 @@ export async function POST(
             {
               when_to_call: "To advance or update any created feature",
               method: "PATCH",
-              endpoint: `${baseUrl}/api/v1/features/${createdFeatures[0]?.slug || "feature-slug"}/status`,
+              endpoint: `${baseUrl}/api/v1/features/${createdFeatures[0]?.id || "feature-id"}/status`,
               example_body: {
                 action: "advance",
                 currentOwner: "Dev Team",

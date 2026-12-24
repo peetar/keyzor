@@ -118,7 +118,7 @@ export async function POST(
             when_to_call:
               "To advance a feature stage, update the 4 Core Questions, or attach a link",
             method: "PATCH",
-            endpoint: `${baseUrl}/api/v1/features/${createdFeatures[0]?.slug || "feature-slug"}/status`,
+            endpoint: `${baseUrl}/api/v1/features/${createdFeatures[0]?.id || "feature-id"}/status`,
             example_body: {
               action: "advance",
               currentOwner: "Dev Team",
@@ -128,7 +128,7 @@ export async function POST(
           {
             when_to_call: "To mark a feature 100% completed in production",
             method: "PATCH",
-            endpoint: `${baseUrl}/api/v1/features/${createdFeatures[0]?.slug || "feature-slug"}/status`,
+            endpoint: `${baseUrl}/api/v1/features/${createdFeatures[0]?.id || "feature-id"}/status`,
             example_body: {
               stageName: "Live in Production",
               status: "completed",

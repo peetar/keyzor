@@ -366,7 +366,7 @@ export async function ensureDatabaseReady(): Promise<void> {
       )
     `);
 
-    // ─── Personal lists (docs/plans/KEYZOR_PERSONAL_LISTS_SPEC.md §3) ───
+    // ─── KPPs, personal projects (docs/plans/KEYZOR_KPP_SPEC.md §3) ───
     await activeDb.execute(sql`
       ALTER TABLE projects ADD COLUMN IF NOT EXISTS type TEXT NOT NULL DEFAULT 'software';
     `);
@@ -384,7 +384,7 @@ export async function ensureDatabaseReady(): Promise<void> {
         status TEXT NOT NULL DEFAULT 'open',
         priority TEXT NOT NULL DEFAULT 'normal',
         area TEXT,
-        effort TEXT,
+        estimate_minutes INTEGER,
         surface_on TEXT,
         due_on TEXT,
         repeat JSONB,

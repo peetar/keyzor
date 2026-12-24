@@ -5,8 +5,8 @@ import { getRequestBaseUrl } from "@/lib/api/skill-version";
 
 export const SCOPE_DESCRIPTIONS = {
   "projects:read": "Read projects, features, stages, and links",
-  "features:read": "Read features, stages, and links, and items on personal lists",
-  "features:write": "Create and update features, stages, owners, dates, and links, and items on personal lists",
+  "features:read": "Read features, stages, and links, and items on personal projects (KPPs)",
+  "features:write": "Create and update features, stages, owners, dates, and links, and items on personal projects (KPPs)",
   "docs:read": "Read hosted Markdown docs",
   "docs:write": "Upload hosted Markdown docs",
   "projects:create": "Create new projects",

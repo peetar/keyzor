@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import {
   getProjectByIdOrSlug,
   updateProjectShareSettings,
-  renameProject,
+  updateProjectDetails,
   deleteProject,
   getProjectPermission,
 } from "@/lib/services/lifecycle-service";
@@ -54,7 +54,7 @@ export async function GET(
         {
           when_to_call: "To create a new feature flowchart in this project",
           method: "POST",
-          endpoint: `${baseUrl}/api/v1/projects/${project.slug}/features`,
+          endpoint: `${baseUrl}/api/v1/projects/${project.id}/features`,
           example_body: {
             title: "Feature Title",
             summary: "Feature description",
@@ -84,10 +84,15 @@ export async function PATCH(
     const { projectSlug } = await context.params;
     const body = await req.json();
 
-    // If request contains "name", user is renaming the project (Owner only)
-    if (typeof body.name === "string" && body.name.trim()) {
-      const renamed = await renameProject(projectSlug, body.name, caller.userId);
-      return NextResponse.json({ ok: true, data: { project: renamed } });
+    // Name, short name, and description (Owner only)
+    if ([body.name, body.slug, body.description].some((v) => typeof v === "string")) {
+      const text = (v: unknown) => (typeof v === "string" ? v : undefined);
+      const updated = await updateProjectDetails(
+        projectSlug,
+        { name: text(body.name), slug: text(body.slug), description: text(body.description) },
+        caller.userId
+      );
+      return NextResponse.json({ ok: true, data: { project: updated } });
     }
 
     // Share settings update (Owner only)

@@ -6,7 +6,7 @@ import type { ConnectedAgent } from "@/lib/oauth/service";
 
 interface Props {
   initialAgents: ConnectedAgent[];
-  projects: Array<{ id: string; name: string; slug: string }>;
+  projects: Array<{ id: string; name: string; ref: string }>;
   scopeOptions: Array<{ id: string; description: string }>;
 }
 
@@ -248,7 +248,7 @@ function EditFields({
               <label key={p.id} className="flex items-center gap-2 text-xs text-slate-700">
                 <input type="checkbox" name="project_id" value={p.id} defaultChecked={selected.has(p.id)} className="accent-indigo-600" />
                 <span className="font-medium text-slate-900">{p.name}</span>
-                <span className="font-mono text-slate-400">{p.slug}</span>
+                <span className="font-mono text-slate-400">{p.ref}</span>
               </label>
             ))}
           </div>

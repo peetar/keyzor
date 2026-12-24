@@ -43,7 +43,7 @@ export default async function ConnectedAgentsPage() {
 
         <ConnectedAgentsManager
           initialAgents={agents}
-          projects={projects.map((p) => ({ id: p.id, name: p.name, slug: p.slug }))}
+          projects={projects.map((p) => ({ id: p.id, name: p.name, ref: p.ref }))}
           scopeOptions={ALL_AGENT_SCOPES.map((id) => ({ id, description: SCOPE_DESCRIPTIONS[id] }))}
         />
       </div>

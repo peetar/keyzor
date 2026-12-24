@@ -3,7 +3,7 @@
  * Pure functions with no server imports: used by the dashboard, /hello and the
  * skill-update notice alike.
  */
-export type AgentClientId = "claude" | "gemini" | "cursor" | "other" | "cli";
+export type AgentClientId = "claude" | "claude_app" | "gemini" | "cursor" | "other" | "cli";
 
 export const DEFAULT_PUBLIC_BASE_URL = "https://keyzor.vercel.app";
 
@@ -33,6 +33,12 @@ export function buildAgentSetupSnippets(baseUrl: string): AgentSetupSnippet[] {
       label: "Claude Code",
       snippet: `claude mcp add --transport http keyzor ${mcpUrl}`,
       hint: "Run in a terminal, then type /mcp in Claude Code and choose keyzor → Authenticate. Your browser opens to approve it.",
+    },
+    {
+      id: "claude_app",
+      label: "Claude app (web, desktop, phone)",
+      snippet: mcpUrl,
+      hint: "On claude.ai or in the desktop app, open Settings → Connectors → Add custom connector and paste this address. After you approve it, it also works in the phone app on the same account.",
     },
     {
       id: "gemini",

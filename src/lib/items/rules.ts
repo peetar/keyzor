@@ -1,5 +1,5 @@
 /**
- * Personal-list rules (docs/plans/KEYZOR_PERSONAL_LISTS_SPEC.md §3–§4).
+ * KPP (Keyzor personal project) rules (docs/plans/KEYZOR_KPP_SPEC.md §3–§4).
  * Pure functions, no database: dates are YYYY-MM-DD strings, so plain string
  * comparison orders them and no timezone can shift them.
  */

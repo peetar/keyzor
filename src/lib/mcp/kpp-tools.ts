@@ -1,114 +1,90 @@
 /**
- * MCP tools for personal lists (docs/plans/KEYZOR_PERSONAL_LISTS_SPEC.md §4).
+ * MCP tools for KPPs, Keyzor personal projects (docs/plans/KEYZOR_KPP_SPEC.md §5).
  * Same permission checks as the feature tools; see tools.ts.
  */
 import { getCallerAttribution } from "@/lib/api/auth-helper";
 import { authorizeProjectAction, callerHasScope, grantCoversProject } from "@/lib/api/project-access";
-import { ITEM_VIEWS, type ItemRepeat, type ItemView } from "@/lib/items/rules";
-import { str, linksArg, ToolError, type Args, type ToolContext, type ToolDef } from "@/lib/mcp/tool-helpers";
+import { itemChangesFrom, KINDS, minutesArg, newItemFrom, oneOf, PRIORITIES } from "@/lib/items/args";
+import { isRealDate, ITEM_VIEWS, type ItemView } from "@/lib/items/rules";
+import { str, ToolError, type Args, type ToolContext, type ToolDef } from "@/lib/mcp/tool-helpers";
 import {
   addItem,
   completeItem,
   filterItems,
+  fitsIn,
   getClock,
   getItem,
   getItems,
-  getPersonalLists,
+  getKpps,
   updateItem,
   whatNow,
   withContext,
   type Clock,
-  type ItemFields,
   type ItemInContext,
   type ItemRow,
+  type KppInfo,
 } from "@/lib/services/item-service";
-
-const KINDS = ["todo", "goal"] as const;
-const PRIORITIES = ["low", "normal", "high"] as const;
-const EFFORTS = ["quick", "hours", "day_plus"] as const;
-
-// ─── Arguments ──────────────────────────────────────────────────────────────
-
-function oneOf<T extends string>(args: Args, key: string, allowed: readonly T[]): T | undefined {
-  const v = str(args, key);
-  if (v === undefined) return undefined;
-  if (!(allowed as readonly string[]).includes(v)) throw new ToolError(`'${key}' must be one of: ${allowed.join(", ")}.`);
-  return v as T;
-}
-
-/** Like str(), but tells "not sent" (undefined) from "clear it" (null or an empty string). */
-function clearable(args: Args, key: string): string | null | undefined {
-  if (args[key] === undefined) return undefined;
-  return str(args, key) ?? null;
-}
-
-function repeatArg(args: Args): ItemRepeat | null | undefined {
-  const v = args.repeat;
-  if (v === undefined || v === null) return v;
-  if (typeof v !== "object" || Array.isArray(v)) throw new ToolError("'repeat' must be an object like { every: 3, unit: 'month' }.");
-  const r = v as Record<string, unknown>;
-  // The service validates the values.
-  return { every: r.every, unit: r.unit, from: r.from ?? "completion" } as ItemRepeat;
-}
-
-function itemFields(args: Args): ItemFields {
-  const links = linksArg(args);
-  return {
-    // An empty string clears notes, so it can't go through str().
-    notes: args.notes === "" || args.notes === null ? "" : str(args, "notes"),
-    priority: oneOf(args, "priority", PRIORITIES),
-    area: clearable(args, "area"),
-    effort: args.effort === null || args.effort === "" ? null : oneOf(args, "effort", EFFORTS),
-    surfaceOn: clearable(args, "surface_on"),
-    dueOn: clearable(args, "due_on"),
-    repeat: repeatArg(args),
-    links: links?.map((l) => ({ label: l.label, url: l.url ?? "" })),
-    goalId: clearable(args, "goal"),
-  };
-}
 
 // ─── Access ─────────────────────────────────────────────────────────────────
 
 type Scope = "features:read" | "features:write";
 
-/** The list to use: the one named, or the only one this connection can reach. */
-async function requireList(ctx: ToolContext, args: Args, scope: Scope): Promise<{ id: string; slug: string; name: string }> {
-  const ref = str(args, "list");
+function describeKpps(kpps: KppInfo[]): string {
+  return kpps.map((k) => `${k.ref} (${k.purpose || k.name})`).join("; ");
+}
+
+/** The KPPs a call covers: the one named, or every one this connection can reach. */
+async function requireKpps(ctx: ToolContext, args: Args, scope: Scope): Promise<KppInfo[]> {
+  const all = await getKpps(ctx.caller.userId);
+  const ref = str(args, "kpp");
   if (ref) {
     const result = await authorizeProjectAction(ctx.caller, ref, scope);
     if (!result.ok) throw new ToolError(result.error);
-    if (result.project.type !== "personal") {
-      throw new ToolError(`'${result.project.slug}' is a software project, not a personal list. Use list_features and the other feature tools.`);
+    if (result.project.type !== "kpp") {
+      throw new ToolError(`'${ref}' is a software project, not a KPP. Use list_features and the other feature tools.`);
     }
-    return result.project;
+    return all.filter((k) => k.id === result.project.id);
   }
 
-  const lists = await getPersonalLists(ctx.caller.userId);
-  const reachable = lists.filter((l) => grantCoversProject(ctx.caller, l.id));
-  if (reachable.length === 1) return reachable[0];
-  if (reachable.length > 1) {
-    throw new ToolError(`There are several personal lists. Pass 'list' as one of: ${reachable.map((l) => `${l.slug} (${l.id})`).join(", ")}.`);
-  }
-  if (lists.length > 0) {
+  const reachable = all.filter((k) => grantCoversProject(ctx.caller, k.id));
+  if (reachable.length > 0) return reachable;
+  if (all.length > 0) {
     throw new ToolError(
-      "The user has a personal list, but hasn't given this connection access to it. Ask them to open the list in KEYZOR, click Agents, and add this agent."
+      "The user has a KPP, but hasn't given this connection access to it. Ask them to open it in KEYZOR, click Agents, and add this agent."
     );
   }
   throw new ToolError(
     callerHasScope(ctx.caller, "projects:create")
-      ? "The user has no personal list yet. Offer to create one: create_project with type 'personal'."
-      : "The user has no personal list yet. Ask them to create one in KEYZOR (New Project → Personal list), then add this agent under Agents."
+      ? "The user has no KPP yet. Offer to create one with create_project, type 'kpp', and a description of what it's for."
+      : "The user has no KPP yet. Ask them to create one in KEYZOR (New Project → Personal project), then add this agent under Agents."
   );
+}
+
+/** One KPP to add to. With several, the agent has to choose by purpose. */
+async function requireOneKpp(ctx: ToolContext, args: Args): Promise<KppInfo> {
+  const kpps = await requireKpps(ctx, args, "features:write");
+  if (kpps.length === 1) return kpps[0];
+  throw new ToolError(
+    `The user has several KPPs. Pick the one whose purpose fits and pass it as 'kpp': ${describeKpps(kpps)}. If none clearly fits, ask the user.`
+  );
+}
+
+/** Items across KPPs, and a label for each item when there's more than one. */
+async function loadItems(kpps: KppInfo[]) {
+  const items = (await Promise.all(kpps.map((k) => getItems(k.id)))).flat();
+  const refs = new Map(kpps.map((k) => [k.id, k.ref]));
+  const view = (c: ItemInContext) => ({ ...toView(c), ...(kpps.length > 1 ? { kpp: refs.get(c.item.projectId) } : {}) });
+  return { items, view };
 }
 
 async function requireItem(ctx: ToolContext, args: Args, scope: Scope): Promise<ItemRow> {
   const id = str(args, "item", true);
   const item = await getItem(id);
-  if (!item) throw new ToolError(`Item '${id}' not found. Use list_items with 'text' to find its id.`);
+  if (!item) throw new ToolError(`Item '${id}' not found. Use kpp_list with 'text' to find its id.`);
   const access = await authorizeProjectAction(ctx.caller, item.projectId, scope);
   // Same answer as a missing item, so ids can't be probed.
   if (!access.ok && access.status === 403 && !grantCoversProject(ctx.caller, item.projectId)) {
-    throw new ToolError(`Item '${id}' not found. Use list_items with 'text' to find its id.`);
+    throw new ToolError(`Item '${id}' not found. Use kpp_list with 'text' to find its id.`);
   }
   if (!access.ok) throw new ToolError(access.error);
   return item;
@@ -123,12 +99,12 @@ function toView({ item, view, goal, progress }: ItemInContext) {
     title: item.title,
     view,
     ...(item.kind === "goal" ? { kind: "goal" } : {}),
-    ...(progress ? { steps_done: progress.done, steps_total: progress.total, next_step: progress.nextStep } : {}),
+    ...(progress ? { steps_done: progress.done, steps_total: progress.total, next_step: progress.nextStep && { id: progress.nextStep.id, title: progress.nextStep.title } } : {}),
     ...(goal ? { goal: { id: goal.id, title: goal.title } } : {}),
     ...(item.status === "active" ? { started: true } : {}),
     ...(item.priority !== "normal" ? { priority: item.priority } : {}),
     ...(item.area ? { area: item.area } : {}),
-    ...(item.effort ? { effort: item.effort } : {}),
+    ...(item.estimateMinutes ? { estimate_minutes: item.estimateMinutes } : {}),
     ...(item.surfaceOn ? { surface_on: item.surfaceOn } : {}),
     ...(item.dueOn ? { due_on: item.dueOn } : {}),
     ...(item.repeat ? { repeat: { every: item.repeat.every, unit: item.repeat.unit, from: item.repeat.from } } : {}),
@@ -146,6 +122,7 @@ async function viewItem(item: ItemRow, clock: Clock) {
 function clockInfo(clock: Clock) {
   return {
     today: clock.today,
+    weekday: new Date(`${clock.today}T00:00:00Z`).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" }),
     timezone: clock.timezone,
     ...(clock.timezoneKnown ? {} : { timezone_note: "The user's timezone isn't known, so UTC was used. Pass 'timezone' if you know it." }),
   };
@@ -155,8 +132,15 @@ const clockFor = (ctx: ToolContext, args: Args) => getClock(ctx.caller.userId, s
 
 // ─── Schemas ────────────────────────────────────────────────────────────────
 
-const LIST_PROP = { type: "string", description: "Personal list slug or id. Omit when the user has only one." };
-const ITEM_PROP = { type: "string", description: "Item id (item_…). Find it with list_items." };
+const KPP_PROP = {
+  type: "string",
+  description: "Which KPP, as owner/project (e.g. alice/errands). Omit to cover all of the user's KPPs.",
+};
+const ADD_KPP_PROP = {
+  type: "string",
+  description: "Which KPP, as owner/project (e.g. alice/errands). Needed only when the user has several: pick by purpose.",
+};
+const ITEM_PROP = { type: "string", description: "Item id (item_…). Find it with kpp_list." };
 const TIMEZONE_PROP = {
   type: "string",
   description: "The user's IANA timezone, e.g. America/New_York, if you know it. Decides what 'today' is.",
@@ -165,12 +149,16 @@ const ITEM_FIELDS = {
   notes: { type: "string", description: "Markdown details." },
   priority: { type: "string", enum: PRIORITIES },
   area: { type: ["string", "null"], description: "Part of life, e.g. home, family, health. Reuse existing areas." },
-  effort: { type: ["string", "null"], enum: [...EFFORTS, null], description: "quick is under 30 minutes." },
+  estimate_minutes: {
+    type: ["integer", "null"],
+    minimum: 1,
+    description: "Your best guess at how long it takes. Always set it: it's how 'I have an hour free' finds things that fit.",
+  },
   surface_on: {
     type: ["string", "null"],
-    description: "YYYY-MM-DD. Hide the item until this date, then bring it up. Move it later to snooze.",
+    description: "YYYY-MM-DD. The first day it makes sense to do this: hidden until then. For 'some time this month' use today. Move it later to snooze.",
   },
-  due_on: { type: ["string", "null"], description: "YYYY-MM-DD. Only for real deadlines, such as a warranty ending." },
+  due_on: { type: ["string", "null"], description: "YYYY-MM-DD. The last day to do it, such as a warranty ending or the end of 'some time this month'." },
   repeat: {
     type: ["object", "null"],
     description: "Comes back after each completion.",
@@ -198,57 +186,62 @@ const ITEM_FIELDS = {
 
 // ─── Tools ──────────────────────────────────────────────────────────────────
 
-export const ITEM_TOOLS: ToolDef[] = [
+export const KPP_TOOLS: ToolDef[] = [
   {
-    name: "what_now",
+    name: "kpp_what_now",
     title: "What should I work on?",
     description:
-      "Answers 'what should I work on today?' from the user's personal list: what needs attention, what's in progress, a few backlog ideas, and what's coming up. Works from any folder.",
+      "Answers 'what should I work on?' and 'I have an hour free, what can I do?' from the user's KPPs (Keyzor personal projects): what needs attention, what's in progress, a few backlog ideas, and what's coming up. Works from any folder.",
     scope: "features:read",
     readOnly: true,
     inputSchema: {
       type: "object",
       properties: {
-        list: LIST_PROP,
+        kpp: KPP_PROP,
         area: { type: "string", description: "Only this area, e.g. home." },
-        max_effort: { type: "string", enum: EFFORTS, description: "Limits backlog ideas when time is short." },
+        minutes: { type: "integer", minimum: 1, description: "How much time the user has. Leaves out backlog ideas that take longer, and marks what fits." },
         timezone: TIMEZONE_PROP,
       },
     },
     handler: async (args, ctx) => {
-      const list = await requireList(ctx, args, "features:read");
+      const kpps = await requireKpps(ctx, args, "features:read");
       const clock = await clockFor(ctx, args);
-      const result = whatNow(await getItems(list.id), clock, {
-        area: str(args, "area"),
-        maxEffort: oneOf(args, "max_effort", EFFORTS),
-      });
+      const minutes = minutesArg(args, "minutes") ?? undefined;
+      const { items, view } = await loadItems(kpps);
+      const result = whatNow(items, clock, { area: str(args, "area"), minutes });
+      const show = (c: ItemInContext) => {
+        const fits = minutes === undefined ? null : fitsIn(c, minutes);
+        return { ...view(c), ...(fits === null ? {} : { fits_time: fits }) };
+      };
       return {
-        list: list.name,
+        kpps: kpps.map((k) => k.ref),
         ...clockInfo(clock),
         needs_attention: result.needsAttention.map((c) => ({
-          ...toView(c),
+          ...show(c),
           ...(c.item.dueOn && c.item.dueOn < clock.today ? { overdue: true } : {}),
         })),
-        in_progress: result.inProgress.map((c) => ({ ...toView(c), ...(c.stale ? { stale: true } : {}) })),
-        backlog_picks: result.backlogPicks.map(toView),
-        coming_up: result.comingUp.map(toView),
+        in_progress: result.inProgress.map((c) => ({ ...show(c), ...(c.stale ? { stale: true } : {}) })),
+        backlog_picks: result.backlogPicks.map(show),
+        coming_up: result.comingUp.map(show),
         ...(result.hiddenAttentionCount > 0 ? { needs_attention_in_other_areas: result.hiddenAttentionCount } : {}),
         guidance:
-          "Suggest one to three things and say why, weighing deadlines, how much time the user has, and what's stale. Don't read out the whole list.",
+          minutes === undefined
+            ? "Suggest one to three things and say why, weighing deadlines, how much time the user has, and what's stale. Don't read out the whole list."
+            : `Suggest one to three things that fit in ${minutes} minutes and say why. Items without fits_time have no estimate: judge from the title. Mention anything overdue even if it doesn't fit.`,
       };
     },
   },
   {
-    name: "add_items",
-    title: "Add to personal list",
+    name: "kpp_add",
+    title: "Add to a KPP",
     description:
-      "Adds to-dos, reminders, or long-term goals to the user's personal list. A reminder is a to-do with surface_on set. Work out real dates yourself. If an open item has the same title, it's returned instead of adding another.",
+      "Adds to-dos, reminders, backlog items, or long-term goals to the user's KPP (Keyzor personal project). Use for 'remind me to…', 'add to my backlog', 'put it on my KPP'. Work out real dates yourself, and tell the user what you saved. If an open item has the same title, it's returned instead of adding another.",
     scope: "features:write",
     readOnly: false,
     inputSchema: {
       type: "object",
       properties: {
-        list: LIST_PROP,
+        kpp: ADD_KPP_PROP,
         timezone: TIMEZONE_PROP,
         items: {
           type: "array",
@@ -269,7 +262,7 @@ export const ITEM_TOOLS: ToolDef[] = [
       required: ["items"],
     },
     handler: async (args, ctx) => {
-      const list = await requireList(ctx, args, "features:write");
+      const kpp = await requireOneKpp(ctx, args);
       const clock = await clockFor(ctx, args);
       if (!Array.isArray(args.items) || args.items.length === 0) throw new ToolError("'items' must be a non-empty array.");
       if (args.items.length > 50) throw new ToolError("At most 50 items at a time.");
@@ -283,19 +276,14 @@ export const ITEM_TOOLS: ToolDef[] = [
           if (!raw || typeof raw !== "object") throw new ToolError("Each item must be an object with a title.");
           const item = raw as Args;
           const added = await addItem(
-            list.id,
-            {
-              ...itemFields(item),
-              title: str(item, "title", true),
-              kind: oneOf(item, "kind", KINDS),
-              status: oneOf(item, "status", ["open", "active"] as const),
-            },
+            kpp.id,
+            newItemFrom(item),
             actor
           );
           results.push({
-            result: added.alreadyExisted ? "already_on_list" : "added",
+            result: added.alreadyExisted ? "already_there" : "added",
             item: await viewItem(added.item, clock),
-            ...(added.alreadyExisted ? { note: "Nothing was changed. Use update_item to change its dates or details." } : {}),
+            ...(added.alreadyExisted ? { note: "Nothing was changed. Use kpp_update to change its dates or details." } : {}),
             ...(added.possibleDuplicates.length > 0
               ? { possible_duplicates: added.possibleDuplicates.map((d) => ({ id: d.id, title: d.title })) }
               : {}),
@@ -307,50 +295,68 @@ export const ITEM_TOOLS: ToolDef[] = [
       if (results.every((r) => r.result === "error")) {
         throw new ToolError(results.map((r) => ("error" in r ? `${r.title ?? "(no title)"}: ${r.error}` : "")).join("\n"));
       }
-      return { list: list.name, ...clockInfo(clock), results };
+      const undated = results.some((r) => "item" in r && r.item && !("surface_on" in r.item) && !("due_on" in r.item));
+      return {
+        kpp: kpp.ref,
+        ...clockInfo(clock),
+        results,
+        guidance: undated
+          ? "Tell the user in one line what you saved. Something has no date, so also suggest one or two specific times to do it, and set the one they pick with kpp_update."
+          : "Tell the user in one line what you saved, including the dates.",
+      };
     },
   },
   {
-    name: "list_items",
-    title: "Browse personal list",
+    name: "kpp_list",
+    title: "Browse KPPs",
     description:
-      "Searches or browses the user's personal list. Without filters, returns everything still to do. Searching by text or goal also finds finished items.",
+      "Searches or browses the user's KPPs. Without filters, returns everything still to do. Pass from and to for a calendar view, e.g. next week. Searching by text or goal also finds finished items.",
     scope: "features:read",
     readOnly: true,
     inputSchema: {
       type: "object",
       properties: {
-        list: LIST_PROP,
+        kpp: KPP_PROP,
         view: { type: "string", enum: ITEM_VIEWS, description: "later: hidden until a future date." },
         area: { type: "string" },
         text: { type: "string", description: "Words to find in titles and notes." },
         goal: { type: "string", description: "Goal id: returns its steps." },
+        from: { type: "string", description: "YYYY-MM-DD. First day of a calendar range." },
+        to: { type: "string", description: "YYYY-MM-DD. Last day of a calendar range." },
         timezone: TIMEZONE_PROP,
       },
     },
     handler: async (args, ctx) => {
-      const list = await requireList(ctx, args, "features:read");
+      const kpps = await requireKpps(ctx, args, "features:read");
       const clock = await clockFor(ctx, args);
-      const found = filterItems(withContext(await getItems(list.id), clock.today), {
+      const { items, view } = await loadItems(kpps);
+      const date = (key: "from" | "to") => {
+        const v = str(args, key);
+        if (v && !isRealDate(v)) throw new ToolError(`'${key}' must be a real date like 2027-11-23.`);
+        return v;
+      };
+      const found = filterItems(withContext(items, clock.today), {
         view: oneOf<ItemView>(args, "view", ITEM_VIEWS),
         area: str(args, "area"),
         text: str(args, "text"),
         goalId: str(args, "goal"),
+        from: date("from"),
+        to: date("to"),
       });
       return {
-        list: list.name,
+        kpps: kpps.map((k) => ({ ref: k.ref, purpose: k.purpose })),
         ...clockInfo(clock),
         total: found.length,
-        items: found.slice(0, 200).map(toView),
-        ...(found.length > 200 ? { note: "Only the first 200 are shown. Narrow it with area or text." } : {}),
+        items: found.slice(0, 200).map(view),
+        ...(found.length > 200 ? { note: "Only the first 200 are shown. Narrow it with area, text, or dates." } : {}),
       };
     },
   },
   {
-    name: "update_item",
-    title: "Update personal list item",
+    name: "kpp_update",
+    title: "Update KPP item",
     description:
-      "Changes an item: edit it, start it (status active), snooze it (move surface_on), drop it (status dropped), or put it back (status open). Only the fields you send change; null clears one. To finish an item, use complete_item.",
+      "Changes an item: edit it, start it (status active), snooze it (move surface_on), drop it (status dropped), or put it back (status open). Only the fields you send change; null clears one. To finish an item, use kpp_complete.",
     scope: "features:write",
     readOnly: false,
     inputSchema: {
@@ -368,17 +374,11 @@ export const ITEM_TOOLS: ToolDef[] = [
     },
     handler: async (args, ctx) => {
       const item = await requireItem(ctx, args, "features:write");
-      if (args.status === "done") throw new ToolError("Use complete_item to finish an item.");
+      if (args.status === "done") throw new ToolError("Use kpp_complete to finish an item.");
       const clock = await clockFor(ctx, args);
       const updated = await updateItem(
         item,
-        {
-          ...itemFields(args),
-          title: str(args, "title"),
-          kind: oneOf(args, "kind", KINDS),
-          status: oneOf(args, "status", ["open", "active", "dropped"] as const),
-          addNote: str(args, "add_note"),
-        },
+        itemChangesFrom(args),
         getCallerAttribution(ctx.caller),
         clock
       );
@@ -386,8 +386,8 @@ export const ITEM_TOOLS: ToolDef[] = [
     },
   },
   {
-    name: "complete_item",
-    title: "Complete personal list item",
+    name: "kpp_complete",
+    title: "Complete KPP item",
     description: "Marks an item done. A repeating item moves to its next date instead. Safe to call twice.",
     scope: "features:write",
     readOnly: false,

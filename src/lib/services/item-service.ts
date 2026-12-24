@@ -1,12 +1,12 @@
 /**
- * Items on personal lists (docs/plans/KEYZOR_PERSONAL_LISTS_SPEC.md).
+ * Items on KPPs, Keyzor personal projects (docs/plans/KEYZOR_KPP_SPEC.md).
  * Callers must already have authorized access to the project.
  *
  * The production driver (neon-http) has no interactive transactions, so
  * completing and rolling an item forward is one conditional UPDATE.
  */
 import crypto from "crypto";
-import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { db, ensureDatabaseReady } from "@/db";
 import * as schema from "@/db/schema";
 import {
@@ -28,6 +28,7 @@ import {
   type ItemRepeat,
   type ItemView,
 } from "@/lib/items/rules";
+import { projectRef } from "@/lib/services/lifecycle-service";
 
 export type ItemRow = typeof schema.items.$inferSelect;
 type ItemUpdate = Partial<typeof schema.items.$inferInsert>;
@@ -54,7 +55,8 @@ export interface ItemFields {
   notes?: string;
   priority?: ItemRow["priority"];
   area?: string | null;
-  effort?: ItemRow["effort"];
+  /** Roughly how long it takes. */
+  estimateMinutes?: number | null;
   surfaceOn?: string | null;
   dueOn?: string | null;
   repeat?: ItemRepeat | null;
@@ -111,27 +113,48 @@ export async function getClock(userId: string, passedTimezone?: string, now = ne
 
 // ─── Reading ────────────────────────────────────────────────────────────────
 
-/** Personal lists a user owns or collaborates on. */
-export async function getPersonalLists(userId: string) {
+export interface KppInfo {
+  id: string;
+  slug: string;
+  name: string;
+  /** Full name: owner/project. */
+  ref: string;
+  /** What it's for. Agents use this to pick the right KPP. */
+  purpose: string;
+  isOwner: boolean;
+}
+
+/** KPPs a user owns or collaborates on, their own first. */
+export async function getKpps(userId: string): Promise<KppInfo[]> {
   await ensureDatabaseReady();
   const memberships = await db
     .select({ projectId: schema.projectCollaborators.projectId })
     .from(schema.projectCollaborators)
     .where(eq(schema.projectCollaborators.userId, userId));
-  const joined = new Set(memberships.map((m) => m.projectId));
-  const lists = await db
-    .select()
+  const joined = memberships.map((m) => m.projectId);
+  const rows = await db
+    .select({ project: schema.projects, owner: schema.users })
     .from(schema.projects)
+    .innerJoin(schema.users, eq(schema.projects.ownerId, schema.users.id))
     .where(
       and(
-        eq(schema.projects.type, "personal"),
-        joined.size > 0
-          ? sql`(${schema.projects.ownerId} = ${userId} OR ${inArray(schema.projects.id, [...joined])})`
+        eq(schema.projects.type, "kpp"),
+        joined.length > 0
+          ? or(eq(schema.projects.ownerId, userId), inArray(schema.projects.id, joined))
           : eq(schema.projects.ownerId, userId)
       )
     )
     .orderBy(asc(schema.projects.createdAt));
-  return lists;
+  return rows
+    .map(({ project, owner }) => ({
+      id: project.id,
+      slug: project.slug,
+      name: project.name,
+      ref: projectRef(owner, project.slug),
+      purpose: project.description,
+      isOwner: project.ownerId === userId,
+    }))
+    .sort((a, b) => Number(b.isOwner) - Number(a.isOwner));
 }
 
 export async function getItem(id: string): Promise<ItemRow | null> {
@@ -152,7 +175,7 @@ export async function getItems(projectId: string): Promise<ItemRow[]> {
 export interface GoalProgress {
   done: number;
   total: number;
-  nextStep: { id: string; title: string } | null;
+  nextStep: { id: string; title: string; estimateMinutes: number | null } | null;
 }
 
 export interface ItemInContext {
@@ -174,7 +197,7 @@ function goalProgress(goal: ItemRow, all: ItemRow[]): GoalProgress {
   return {
     done: steps.filter((s) => s.status === "done").length,
     total: steps.length,
-    nextStep: next ? { id: next.id, title: next.title } : null,
+    nextStep: next ? { id: next.id, title: next.title, estimateMinutes: next.estimateMinutes } : null,
   };
 }
 
@@ -231,17 +254,38 @@ export interface ItemFilter {
   area?: string;
   text?: string;
   goalId?: string;
+  /** Calendar range, inclusive: items whose dates overlap it. */
+  from?: string;
+  to?: string;
+}
+
+/** The days an item covers: from when it surfaces to when it's due. Null if undated. */
+export function dateSpan(item: ItemRow): { start: string; end: string } | null {
+  const start = item.surfaceOn ?? item.dueOn;
+  const end = item.dueOn ?? item.surfaceOn;
+  return start && end ? { start, end } : null;
 }
 
 /** Without a view, returns everything that isn't done or dropped, unless searching by text or goal. */
 export function filterItems(contexts: ItemInContext[], filter: ItemFilter): ItemInContext[] {
   const words = filter.text ? titleKey(filter.text).split(" ").filter(Boolean) : [];
   const area = filter.area?.trim().toLowerCase();
+  const inRange = (item: ItemRow) => {
+    if (!filter.from && !filter.to) return true;
+    const span = dateSpan(item);
+    return span !== null && (!filter.from || span.end >= filter.from) && (!filter.to || span.start <= filter.to);
+  };
   const matches = (c: ItemInContext) =>
     (!area || areaOf(c) === area) &&
     (!filter.goalId || c.item.parentId === filter.goalId) &&
+    inRange(c.item) &&
     words.every((w) => titleKey(`${c.item.title} ${c.item.notes}`).includes(w));
 
+  if ((filter.from || filter.to) && !filter.view) {
+    return contexts
+      .filter((c) => matches(c) && isOpen(c.item))
+      .sort((a, b) => (dateSpan(a.item)!.start < dateSpan(b.item)!.start ? -1 : 1));
+  }
   if (filter.view && !filter.goalId && words.length === 0) {
     return groupByView(contexts)[filter.view].filter(matches);
   }
@@ -260,12 +304,17 @@ export interface WhatNow {
   hiddenAttentionCount: number;
 }
 
-const EFFORT_RANK = { quick: 0, hours: 1, day_plus: 2 } as const;
+/** Whether something here fits in the time available; null when there's no estimate to go on. */
+export function fitsIn(c: ItemInContext, minutes: number): boolean | null {
+  // You work on a goal one step at a time, so its next step is what has to fit.
+  const estimate = c.progress?.nextStep ? c.progress.nextStep.estimateMinutes : c.item.estimateMinutes;
+  return estimate === null ? null : estimate <= minutes;
+}
 
 export function whatNow(
   all: ItemRow[],
   clock: Clock,
-  filter: { area?: string; maxEffort?: keyof typeof EFFORT_RANK } = {}
+  filter: { area?: string; minutes?: number } = {}
 ): WhatNow {
   const { today } = clock;
   const contexts = withContext(all, today);
@@ -283,8 +332,8 @@ export function whatNow(
     })),
     backlogPicks: views.backlog
       .filter(inArea)
-      // Unknown effort is kept: better to suggest it than to hide it for good.
-      .filter((c) => !filter.maxEffort || !c.item.effort || EFFORT_RANK[c.item.effort] <= EFFORT_RANK[filter.maxEffort])
+      // No estimate is kept: better to suggest it than to hide it for good.
+      .filter((c) => filter.minutes === undefined || fitsIn(c, filter.minutes) !== false)
       .sort((a, b) => comparePriority(a.item, b.item) || dailyRank(a.item.id, today) - dailyRank(b.item.id, today))
       .slice(0, 5),
     comingUp: contexts
@@ -313,6 +362,13 @@ function cleanArea(area: string | null): string | null {
   const a = area?.trim().toLowerCase() || null;
   if (a && a.length > MAX_AREA) throw new ItemError(`Areas can be at most ${MAX_AREA} characters.`);
   return a;
+}
+
+function checkEstimate(minutes: number | null): number | null {
+  if (minutes !== null && (!Number.isInteger(minutes) || minutes < 1 || minutes > 100_000)) {
+    throw new ItemError("'estimate_minutes' must be a whole number of minutes. Use steps for bigger projects.");
+  }
+  return minutes;
 }
 
 function checkSchedule(surfaceOn: string | null, dueOn: string | null): void {
@@ -415,7 +471,7 @@ export async function addItem(projectId: string, input: NewItem, actor: ItemActo
       status: input.status ?? "open",
       priority: input.priority ?? "normal",
       area: cleanArea(input.area ?? null),
-      effort: input.effort ?? null,
+      estimateMinutes: checkEstimate(input.estimateMinutes ?? null),
       surfaceOn,
       dueOn,
       repeat: anchorRepeat(input.repeat ?? null, { surfaceOn, dueOn }),
@@ -450,9 +506,9 @@ export async function updateItem(current: ItemRow, changes: ItemChanges, actor: 
     set.area = cleanArea(changes.area);
     summary.push(`area ${set.area ?? "cleared"}`);
   }
-  if (changes.effort !== undefined) {
-    set.effort = changes.effort;
-    summary.push(`effort ${changes.effort ?? "cleared"}`);
+  if (changes.estimateMinutes !== undefined) {
+    set.estimateMinutes = checkEstimate(changes.estimateMinutes);
+    summary.push(changes.estimateMinutes === null ? "estimate cleared" : `takes about ${changes.estimateMinutes} min`);
   }
   if (changes.links !== undefined) {
     set.links = cleanLinks(changes.links);
@@ -529,6 +585,16 @@ export interface CompleteResult {
   outcome: "completed" | "rolled_forward" | "already_done";
   /** For a completed goal: steps that are still open. */
   openSteps: ItemRow[];
+  /** What to hand to undoComplete. Null when nothing was changed. */
+  undo: CompletionUndo | null;
+}
+
+export interface CompletionUndo {
+  /** ISO time of the completion being undone. */
+  completedAt: string;
+  status: "open" | "active";
+  surfaceOn: string | null;
+  dueOn: string | null;
 }
 
 export async function completeItem(id: string, actor: ItemActor, clock: Clock, now = new Date()): Promise<CompleteResult> {
@@ -540,7 +606,7 @@ export async function completeItem(id: string, actor: ItemActor, clock: Clock, n
     current.repeat !== null &&
     current.lastCompletedAt !== null &&
     dateIn(clock.timezone, current.lastCompletedAt) === clock.today;
-  if (current.status === "done" || doneToday) return { item: current, outcome: "already_done", openSteps: [] };
+  if (current.status === "done" || doneToday) return { item: current, outcome: "already_done", openSteps: [], undo: null };
 
   const next = current.repeat
     ? nextOccurrence(current, current.repeat, clock.today)
@@ -570,7 +636,7 @@ export async function completeItem(id: string, actor: ItemActor, clock: Clock, n
   if (!updated) {
     const latest = await getItem(id);
     if (!latest) throw new ItemError("This item was deleted.");
-    return { item: latest, outcome: "already_done", openSteps: [] };
+    return { item: latest, outcome: "already_done", openSteps: [], undo: null };
   }
 
   const nextDate = updated.surfaceOn ?? updated.dueOn;
@@ -579,5 +645,47 @@ export async function completeItem(id: string, actor: ItemActor, clock: Clock, n
     updated.kind === "goal" && !next
       ? (await db.select().from(schema.items).where(eq(schema.items.parentId, id))).filter(isOpen)
       : [];
-  return { item: updated, outcome: next ? "rolled_forward" : "completed", openSteps };
+  return {
+    item: updated,
+    outcome: next ? "rolled_forward" : "completed",
+    openSteps,
+    undo: {
+      completedAt: now.toISOString(),
+      status: current.status === "active" ? "active" : "open",
+      surfaceOn: current.surfaceOn,
+      dueOn: current.dueOn,
+    },
+  };
+}
+
+/**
+ * Puts an item back as it was before a completion, including a repeating item's
+ * dates. Does nothing if it was changed since, so it can't undo someone else's edit.
+ */
+export async function undoComplete(id: string, undo: CompletionUndo, actor: ItemActor): Promise<ItemRow> {
+  checkSchedule(undo.surfaceOn, undo.dueOn);
+  const completedAt = new Date(undo.completedAt);
+  if (Number.isNaN(completedAt.getTime())) throw new ItemError("'completedAt' must be a date and time.");
+  const [restored] = await db
+    .update(schema.items)
+    .set({
+      status: undo.status,
+      surfaceOn: undo.surfaceOn,
+      dueOn: undo.dueOn,
+      lastCompletedAt: null,
+      completedBy: null,
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(schema.items.id, id),
+        // Completing sets both to the same time; any later edit moves updated_at.
+        eq(schema.items.lastCompletedAt, completedAt),
+        eq(schema.items.updatedAt, completedAt)
+      )
+    )
+    .returning();
+  if (!restored) throw new ItemError("This item changed since you finished it, so it can't be undone. Edit it instead.");
+  await log(restored, actor, "Updated Item", `'${restored.title}': completion undone.`);
+  return restored;
 }

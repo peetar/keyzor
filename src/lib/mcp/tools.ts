@@ -5,7 +5,7 @@
 import {
   createFeatureWithFlow,
   createProject,
-  getFeatureByIdOrSlug,
+  findFeatureForUser,
   getFeatureDocumentById,
   getProjectByIdOrSlug,
   listProjects,
@@ -22,7 +22,7 @@ import {
   toAgentProjectView,
 } from "@/lib/api/project-access";
 import type { AgentScope } from "@/lib/oauth/config";
-import { ITEM_TOOLS } from "@/lib/mcp/item-tools";
+import { KPP_TOOLS } from "@/lib/mcp/kpp-tools";
 import { linksArg, str, ToolError, type Args, type ToolContext, type ToolDef } from "@/lib/mcp/tool-helpers";
 import { getItems } from "@/lib/services/item-service";
 
@@ -34,12 +34,12 @@ async function requireProject(ctx: ToolContext, projectRef: string, scope: Agent
   return result.project;
 }
 
-/** requireProject for the feature tools, which don't work on personal lists. */
+/** requireProject for the feature tools, which don't work on KPPs. */
 async function requireSoftwareProject(ctx: ToolContext, projectRef: string, scope: AgentScope) {
   const project = await requireProject(ctx, projectRef, scope);
-  if (project.type === "personal") {
+  if (project.type === "kpp") {
     throw new ToolError(
-      `'${project.slug}' is a personal list, which holds items, not features. Use what_now, list_items, add_items, update_item, or complete_item.`
+      `'${project.slug}' is a KPP (personal project), which holds items, not features. Use kpp_what_now, kpp_list, kpp_add, kpp_update, or kpp_complete.`
     );
   }
   return project;
@@ -51,7 +51,7 @@ async function requireFeature(ctx: ToolContext, args: Args, scope: AgentScope): 
   const projectRef = str(args, "project");
   let projectId: string | undefined;
   if (projectRef) projectId = (await requireSoftwareProject(ctx, projectRef, scope)).id;
-  const feature = await getFeatureByIdOrSlug(featureRef, projectId);
+  const feature = await findFeatureForUser(featureRef, ctx.caller.userId, projectId);
   if (!feature || (projectId && feature.projectId !== projectId)) {
     throw new ToolError(
       `Feature '${featureRef}' not found${projectRef ? ` in project '${projectRef}'` : ""}. Use list_features to find its id.`
@@ -102,9 +102,9 @@ function featureFields(args: Args) {
 
 const PROJECT_PROP = {
   type: "string",
-  description: "Project slug or id. Use list_projects and match it to the current repository.",
+  description: "Project as owner/project (e.g. alice/webapp), or its id. Use list_projects and match it to the current repository.",
 };
-const FEATURE_PROP = { type: "string", description: "Feature id (feat_…) or slug." };
+const FEATURE_PROP = { type: "string", description: "Feature id (feat_…), owner/project/feature, or slug." };
 const LINK_SCHEMA = {
   type: "object",
   properties: {
@@ -166,7 +166,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "list_projects",
     title: "List projects",
-    description: "Lists the KEYZOR projects this connection can access, with a summary of each feature. Match the current repository to a software project before updating its features. Projects of type personal are to-do lists: use what_now or list_items to see what's on them.",
+    description: "Lists the KEYZOR projects this connection can access, with a summary of each feature. Match the current repository to a software project before updating its features. Projects of type kpp are the user's personal projects (to-dos, reminders, goals): use kpp_what_now or kpp_list to see what's on them.",
     scope: "projects:read",
     readOnly: true,
     inputSchema: { type: "object", properties: {} },
@@ -176,11 +176,12 @@ export const TOOLS: ToolDef[] = [
         projects: projects.map((p) => ({
           id: p.id,
           slug: p.slug,
+          ref: p.ref,
           name: p.name,
           type: p.type,
           description: p.description,
           role: p.userRole,
-          ...(p.type === "personal" ? {} : { features: p.features.map(featureSummary) }),
+          ...(p.type === "kpp" ? {} : { features: p.features.map(featureSummary) }),
         })),
         hint:
           projects.length === 0
@@ -200,12 +201,12 @@ export const TOOLS: ToolDef[] = [
       const p = await requireProject(ctx, str(args, "project", true), "projects:read");
       const project = await getProjectByIdOrSlug(p.id, ctx.caller.userId);
       if (!project) throw new ToolError("Project not found.");
-      if (project.type === "personal") {
+      if (project.type === "kpp") {
         const { features: _features, defaultStages: _stages, ...list } = project;
         const items = await getItems(p.id);
         return {
           project: toAgentProjectView({ ...list, open_items: items.filter((i) => i.status === "open" || i.status === "active").length }),
-          hint: "This is a personal list. Use what_now or list_items to see what's on it.",
+          hint: "This is a KPP. Use kpp_what_now or kpp_list to see what's on it.",
         };
       }
       return { project: toAgentProjectView({ ...project, features: project.features.map(featureSummary) }) };
@@ -421,18 +422,19 @@ export const TOOLS: ToolDef[] = [
   {
     name: "create_project",
     title: "Create project",
-    description: "Creates a new KEYZOR project, or a personal list with type 'personal'. It's added to this connection automatically. Only use when the user agrees and nothing suitable exists.",
+    description: "Creates a new KEYZOR project, or a KPP (personal project) with type 'kpp'. It's added to this connection automatically. Only use when the user agrees and nothing suitable exists.",
     scope: "projects:create",
     readOnly: false,
     inputSchema: {
       type: "object",
       properties: {
         name: { type: "string" },
-        description: { type: "string" },
+        description: { type: "string", description: "For a KPP, say what it's for: agents use this to pick the right one." },
+        slug: { type: "string", description: "Short name for links, e.g. errands. Made from the name if omitted." },
         type: {
           type: "string",
-          enum: ["software", "personal"],
-          description: "software (default): feature flowcharts for a codebase. personal: to-dos, reminders, and goals.",
+          enum: ["software", "kpp"],
+          description: "software (default): feature flowcharts for a codebase. kpp: a personal project for to-dos, reminders, and goals.",
         },
       },
       required: ["name"],
@@ -441,15 +443,16 @@ export const TOOLS: ToolDef[] = [
       const project = await createProject({
         name: str(args, "name", true),
         description: str(args, "description"),
-        type: str(args, "type") as "software" | "personal" | undefined,
+        slug: str(args, "slug"),
+        type: str(args, "type") as "software" | "kpp" | undefined,
         ownerId: ctx.caller.userId,
         ...getCallerAttribution(ctx.caller),
       });
       await addProjectToCallerGrant(ctx.caller, project.id);
-      return { project: { id: project.id, slug: project.slug, name: project.name, type: project.type } };
+      return { project: { id: project.id, slug: project.slug, ref: project.ref, name: project.name, type: project.type } };
     },
   },
-  ...ITEM_TOOLS,
+  ...KPP_TOOLS,
 ];
 
 const TOOLS_BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));

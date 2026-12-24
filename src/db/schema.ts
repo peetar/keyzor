@@ -90,7 +90,7 @@ export const users = pgTable(
     agentNudgeSeenAt: timestamp("agent_nudge_seen_at"),
     pendingConnectProjectId: text("pending_connect_project_id"),
     pendingConnectExpiresAt: timestamp("pending_connect_expires_at"),
-    // IANA name. Decides what "today" is for personal lists; null = unknown (UTC).
+    // IANA name. Decides what "today" is for KPPs; null = unknown (UTC).
     timezone: text("timezone"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
@@ -113,7 +113,7 @@ export const apiKeys = pgTable("api_keys", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
-export type ProjectType = "software" | "personal";
+export type ProjectType = "software" | "kpp";
 
 export const projects = pgTable(
   "projects",
@@ -125,7 +125,7 @@ export const projects = pgTable(
     slug: text("slug").notNull(),
     name: text("name").notNull(),
     description: text("description").notNull().default(""),
-    // Set at creation, never changed. Personal lists hold `items`; software projects hold `features`.
+    // Set at creation, never changed. KPPs (personal projects) hold `items`; software projects hold `features`.
     type: text("type").$type<ProjectType>().notNull().default("software"),
     shareEnabled: boolean("share_enabled").notNull().default(true),
     shareVersion: text("share_version").notNull(),
@@ -217,7 +217,7 @@ export const stageLinks = pgTable("stage_links", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
-// Entries on a personal list (docs/plans/KEYZOR_PERSONAL_LISTS_SPEC.md §3)
+// Entries on a KPP, a Keyzor personal project (docs/plans/KEYZOR_KPP_SPEC.md §3)
 export const items = pgTable(
   "items",
   {
@@ -233,7 +233,7 @@ export const items = pgTable(
     status: text("status").$type<"open" | "active" | "done" | "dropped">().notNull().default("open"),
     priority: text("priority").$type<"low" | "normal" | "high">().notNull().default("normal"),
     area: text("area"),
-    effort: text("effort").$type<"quick" | "hours" | "day_plus">(),
+    estimateMinutes: integer("estimate_minutes"),
     surfaceOn: text("surface_on"), // YYYY-MM-DD: hidden until then
     dueOn: text("due_on"), // YYYY-MM-DD: a real deadline
     repeat: jsonb("repeat").$type<ItemRepeat>(),

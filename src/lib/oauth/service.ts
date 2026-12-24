@@ -66,7 +66,7 @@ function appendParams(uri: string, params: Record<string, string | null | undefi
 
 async function getAccessibleProjects(userId: string) {
   const projects = await listProjects(userId);
-  return projects.map((p) => ({ id: p.id, name: p.name, slug: p.slug }));
+  return projects.map((p) => ({ id: p.id, name: p.name, slug: p.slug, ref: p.ref }));
 }
 
 // ─── Authorization requests ─────────────────────────────────────────────────
@@ -161,7 +161,7 @@ export async function validateAuthorizeRequest(
 // ─── Consent ────────────────────────────────────────────────────────────────
 
 export interface ConsentDefaults {
-  projects: Array<{ id: string; name: string; slug: string }>;
+  projects: Array<{ id: string; name: string; slug: string; ref: string }>;
   selectedProjectIds: string[];
   allProjects: boolean;
   scopes: AgentScope[] | null; // null = use the request's scopes

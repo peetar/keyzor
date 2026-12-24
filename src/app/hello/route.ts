@@ -5,7 +5,7 @@ import {
   hasLegacyKeyBearer,
   KEYZOR_SKILL_VERSION,
 } from "@/lib/api/skill-version";
-import { generateCliSkillMarkdown, generateMcpSkillMarkdown } from "@/lib/mcp/skill";
+import { generateCliSkillMarkdown, generateKppSkillMarkdown, generateMcpSkillMarkdown } from "@/lib/mcp/skill";
 import { buildAgentSetupSnippets, getMcpUrl } from "@/lib/mcp/setup";
 
 function getBaseUrl(req: Request): string {
@@ -53,8 +53,11 @@ export async function GET(req: Request) {
 
   // The public, secret-free MCP skill (v3). Any Authorization header is ignored.
   // ?via=cli serves the variant for agents without MCP support (uses the keyzor CLI).
+  // ?for=kpp serves the small personal-project skill.
   const setupMarkdown =
-    url.searchParams.get("via") === "cli" ? generateCliSkillMarkdown(baseUrl) : generateMcpSkillMarkdown(baseUrl);
+    url.searchParams.get("for") === "kpp"
+      ? generateKppSkillMarkdown(baseUrl)
+      : url.searchParams.get("via") === "cli" ? generateCliSkillMarkdown(baseUrl) : generateMcpSkillMarkdown(baseUrl);
 
   if (format === "json" || accept === "application/json") {
     return NextResponse.json(

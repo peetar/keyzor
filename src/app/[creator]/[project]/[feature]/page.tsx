@@ -36,6 +36,10 @@ export default async function FeaturePage(props: FeaturePageProps) {
   if (!projectData) {
     notFound();
   }
+  // Old aliases (a previous username, different capitals) go to the current URL.
+  if (projectData.ref !== `${decodeURIComponent(creator)}/${decodeURIComponent(projectSlug)}`) {
+    redirect(`/${projectData.ref}/${rawFeatureSlug}`);
+  }
 
   const foundFeature = projectData.features.find(
     (f) =>
