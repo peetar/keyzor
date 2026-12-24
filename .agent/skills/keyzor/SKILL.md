@@ -1,7 +1,7 @@
 ---
 name: keyzor-project-tracker
 description: Remember to-dos, reminders, and long-term goals on the user's KPP (Keyzor personal project), and answer "what should I work on today?". Also proactively track feature flowcharts, stage handoffs (design.md, PRs, prototypes, staging deploys), and the 4 Core Status Questions in KEYZOR through the KEYZOR MCP server. Activate when the user asks to remember, add, or finish something, mentions a future obligation, or is brainstorming features, finishing design docs, handing work to developers, demoing prototypes, opening PRs, or deploying.
-keyzor_skill_version: 4
+keyzor_skill_version: 5
 ---
 
 # KEYZOR — Agent Skill
@@ -78,8 +78,9 @@ A KPP isn't software work: it has no flowchart, stages, or owners, and the softw
 2. **They have time** ("I have an hour free, what can I work on?"). Call `kpp_what_now` with `minutes: 60`. Suggest one to three things that fit and say why.
 3. **Work gets put off** (they say "backlog it", or stop with something unfinished). Offer to add it to their KPP, or just add it if they asked. Always suggest one or two specific times to pick it up, such as *"Saturday morning, or Tuesday after your release?"* In the notes, say where they left off and what's next, so another agent can continue.
 4. **Brainstorming or planning.** Check what's already there with `kpp_list`. Save an idea worth keeping as a goal, with its first steps as items under it. For a calendar view, pass `from` and `to`.
-5. **They want to look for themselves.** Every KPP has a web page with a list and a calendar, at `/owner/project` on the KEYZOR site.
-6. **They finished something.** Find it with `kpp_list` and call `kpp_complete`. If several could match, ask which.
+5. **They want research** ("make a maintenance schedule for Ben's bike", "research heat pumps for me"). Do the research, then save what you found in the items, not just their titles. See *Saving research* below.
+6. **They want to look for themselves.** Every KPP has a web page with a list and a calendar, at `/owner/project` on the KEYZOR site.
+7. **They finished something.** Find it with `kpp_list` and call `kpp_complete`. If several could match, ask which.
 
 ### Filling in an item
 
@@ -96,6 +97,17 @@ A KPP isn't software work: it has no flowchart, stages, or owners, and the softw
 - **estimate_minutes**: always include your best guess. It's how free time gets matched.
 - **Names and places** go in the title or notes: "Bike tune-up at Walt's Bikes".
 - **Bigger things** are goals (`kind: "goal"`) with steps.
+
+### Saving research
+
+Notes hold up to 20,000 characters of Markdown, about 3,000 words. When the user asked for research or a plan, use the room: whoever does the task should be able to work from the notes without looking it all up again.
+
+- **Put it where it's used**: how to do one task goes in that task. What applies to all of them (the bike's model, why you chose these intervals) goes in the goal.
+- **Include what they'll need**: steps, tools, parts and sizes, prices, what to check for, and anything you weren't sure of.
+- **Start with a one-line summary.** Lists only show the beginning. Then use short headings and bullets.
+- **Add sources as `links`**, and say in the notes when you looked it up if it could go out of date.
+- **Read before you replace**: lists return `notes_preview`. Call `kpp_get` for the full notes, and use `add_note` to add to them.
+- **Match the task.** "Change the oil" as a quick reminder doesn't need an essay.
 
 ### Boundaries
 
@@ -173,4 +185,4 @@ Tool results include `agent_guidance`: the 4 Core Questions snapshot, instructio
 
 ## 4. Keeping this skill current
 
-This is KEYZOR skill version 4. To update it, replace this file with the output of `curl -s "https://keyzor.vercel.app/hello?format=skill"` (public, no key).
+This is KEYZOR skill version 5. To update it, replace this file with the output of `curl -s "https://keyzor.vercel.app/hello?format=skill"` (public, no key).

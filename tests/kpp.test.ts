@@ -18,6 +18,8 @@ import {
   titlesLookSimilar,
   viewOf,
   type ItemRepeat,
+  notesPreview,
+  plainNotes,
 } from "@/lib/items/rules";
 import { addItem, completeItem, getClock, getItem, getItems, updateItem, whatNow, type Clock } from "@/lib/services/item-service";
 import {
@@ -59,6 +61,17 @@ describe("rules", () => {
     expect(v({ surfaceOn: addDays(TODAY, 1), dueOn: addDays(TODAY, 3) })).toBe("attention");
     expect(v({ status: "active", surfaceOn: addDays(TODAY, 30) })).toBe("later");
     expect(v({ status: "done", dueOn: "2020-01-01" })).toBe("done");
+  });
+
+  it("previews long notes at a word, as plain text on the page", () => {
+    expect(notesPreview("Short note")).toBeNull();
+    const preview = notesPreview("word ".repeat(200))!;
+    expect(preview).toMatch(/word…$/);
+    expect(preview.length).toBeLessThanOrEqual(241);
+    expect(notesPreview("x".repeat(1000))).toHaveLength(241);
+    expect(plainNotes("## Steps\n\n- **Wipe** the [chain](https://x.example)\n1. Use `lube`\n\n| Part | Size |\n| :--- | ---: |\n| Tire | 20 in |")).toBe(
+      "Steps Wipe the chain Use lube Part Size Tire 20 in"
+    );
   });
 
   it("uses the user's date, not UTC's", () => {
@@ -329,7 +342,7 @@ describe("item service", () => {
     await updateItem(item, { addNote: "Measured shelves" }, actor, clock);
     await updateItem(item, { addNote: "Got a quote", priority: "high" }, actor2, clock);
     expect(await getItem(item.id)).toMatchObject({
-      notes: `${TODAY}: Measured shelves\n${TODAY}: Got a quote`,
+      notes: `${TODAY}: Measured shelves\n\n${TODAY}: Got a quote`,
       priority: "high",
       dueOn: "2027-06-01",
     });
@@ -427,12 +440,45 @@ describe("MCP tools", () => {
     expect(again.data).toMatchObject({ result: "already_done", note: expect.stringContaining("Dee via Desktop") });
   });
 
+  it("shortens long notes in lists and returns them whole from kpp_get", async () => {
+    const owner = "usr_notes";
+    await db.insert(schema.users).values({ id: owner, email: "n@keyzor.test", name: "N", username: "notes", provider: "github" });
+    const p = await newList("Bike", owner);
+    const token = await connect(owner, { projectIds: [p.id] });
+    const research = `Clean and lube the chain monthly.\n\n## Steps\n\n${"- Wipe the chain down\n".repeat(400)}\nEnds with torque specs.`;
+    const added = await call(token, "kpp_add", { items: [{ title: "Maintain the bike", kind: "goal", notes: "Aluminum frame" }] });
+    const goal = added.data.results[0].item.id;
+    const step = (await call(token, "kpp_add", { items: [{ title: "Lube the chain", goal, status: "active", notes: research }] })).data.results[0].item;
+    expect(step).not.toHaveProperty("notes");
+
+    for (const [name, args] of [["kpp_list", { text: "torque" }], ["kpp_what_now", {}]] as const) {
+      const r = await call(token, name, args);
+      expect(r.text.length).toBeLessThan(3000);
+      expect(r.text).toContain("Clean and lube the chain monthly.");
+      expect(r.data.notes_hint).toContain("kpp_get");
+    }
+    // Short notes come back whole, with no hint to go looking for more.
+    const short = (await call(token, "kpp_list", { text: "aluminum" })).data;
+    expect(short.items[0].notes).toBe("Aluminum frame");
+    expect(short).not.toHaveProperty("notes_hint");
+
+    expect((await call(token, "kpp_get", { item: step.id })).data.item.notes).toBe(research);
+    expect((await call(token, "kpp_get", { item: goal })).data.steps).toMatchObject([{ id: step.id, title: "Lube the chain" }]);
+
+    await call(token, "kpp_update", { item: step.id, add_note: "Replaced it." });
+    await call(token, "kpp_update", { item: step.id, add_note: "## Wear\n\n0.5%" });
+    const notes = (await call(token, "kpp_get", { item: step.id })).data.item.notes as string;
+    expect(notes.startsWith(research)).toBe(true);
+    expect(notes.slice(research.length)).toMatch(/^\n\n\d{4}-\d\d-\d\d: Replaced it\.\n\n\d{4}-\d\d-\d\d:\n\n## Wear\n\n0\.5%$/);
+    expect((await call(token, "kpp_update", { item: step.id, notes: "x".repeat(20_001) })).isError).toBe(true);
+  });
+
   it("keeps other users and uncovered connections out", async () => {
     const { item } = await addItem(list.id, { title: "Private thing" }, actor);
     const bob = await connect("usr_bob", { allProjects: true });
     const uncovered = await connect("usr_alice", { projectIds: [software.id] });
     for (const token of [bob, uncovered]) {
-      for (const [name, args] of [["kpp_update", { priority: "high" }], ["kpp_complete", {}]] as const) {
+      for (const [name, args] of [["kpp_get", {}], ["kpp_update", { priority: "high" }], ["kpp_complete", {}]] as const) {
         const r = await call(token, name, { item: item.id, ...args });
         expect(r.isError).toBe(true);
         expect(r.text).not.toContain("Private thing");

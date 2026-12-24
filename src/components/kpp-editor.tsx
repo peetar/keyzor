@@ -563,8 +563,14 @@ function ItemDialog({ editing, onClose, onSaved }: { editing: Editing; onClose: 
           )}
         </fieldset>
 
-        <Field label="Notes">
-          <textarea rows={4} maxLength={20000} value={form.notes} onChange={(e) => set("notes", e.target.value)} className={INPUT} />
+        <Field label="Notes" hint="Markdown works here: ## headings, - lists, **bold**.">
+          <textarea
+            rows={(editing.item?.notes.length ?? 0) > 300 ? 16 : 5}
+            maxLength={20000}
+            value={form.notes}
+            onChange={(e) => set("notes", e.target.value)}
+            className={`${INPUT} resize-y`}
+          />
         </Field>
 
         <fieldset className="space-y-2">

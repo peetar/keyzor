@@ -117,8 +117,11 @@ Names used to be looked up across every user, so two people's `personal` could c
 | `kpp_what_now` | Answers "what should I work on?" and "I have an hour free". Optional filters: `area`, `minutes`. |
 | `kpp_add` | Adds 1–50 items. |
 | `kpp_list` | Searches or browses by view, area, text, goal, or date range (`from`, `to`). |
+| `kpp_get` | Returns one item with its full notes, and a goal's steps. |
 | `kpp_update` | Edits, starts, snoozes, drops, or reopens an item. `add_note` appends a dated line, so devices don't overwrite each other's notes. |
 | `kpp_complete` | Marks an item done, or rolls a repeating one forward. |
+
+**Long notes.** An item holds up to 20,000 characters of Markdown. Every tool except `kpp_get` shortens long notes to about 240 characters, under a different key (`notes_preview`), so an agent can't save a preview back over the full text.
 
 There is no agent delete. "Dropped" hides an item and can be undone; nothing deletes an item permanently yet, except deleting the whole KPP.
 
@@ -160,6 +163,7 @@ At `/owner/project`, rendered by `kpp-page.tsx` instead of the flowchart dashboa
 - **Add** by typing a title, or with every field from the button beside it. Goals have their own "Add a step".
 - **Finish** with the circle, with Undo. Undo restores a repeating item's exact dates, and refuses if the item has changed since.
 - **Edit** any field, start, snooze, or drop an item, from the list or the calendar. Finished and dropped items can be put back.
+- **Notes** are formatted Markdown. Long ones show a one-line preview and open in place. Images appear as links, so opening notes doesn't contact other sites.
 - **Rename the KPP** and change its purpose or short name (owner only).
 - **A month calendar.** On phones, only the days that have something. Repeating items show their next date only.
 - **Timezone** is saved from the browser on the first visit if no agent has set it.
