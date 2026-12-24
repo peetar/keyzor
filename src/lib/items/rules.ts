@@ -9,6 +9,25 @@ export interface ItemLink {
   url: string;
 }
 
+/** The start of long notes, cut at a word. Null when they're short enough to show whole. */
+export function notesPreview(notes: string, max = 240): string | null {
+  if (notes.length <= max * 1.25) return null;
+  const cut = notes.slice(0, max);
+  const space = cut.search(/\s\S*$/);
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
+/** Notes as one line of plain text, for previews on the page. */
+export function plainNotes(notes: string): string {
+  return notes
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^\s*\|?[\s:|-]{3,}\|?\s*$/gm, "")
+    .replace(/^\s*(#{1,6}|>|[-*+]|\d+\.)\s+/gm, "")
+    .replace(/\*\*|__|`|\|/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export type RepeatUnit = "day" | "week" | "month" | "year";
 
 export interface ItemRepeat {

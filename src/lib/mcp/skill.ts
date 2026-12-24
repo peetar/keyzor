@@ -25,6 +25,7 @@ const KPP_CLI_COMMANDS = [
   [`npx @keyzor/cli call kpp_what_now --json '{"minutes":60}'`, "\"I have an hour free, what can I work on?\""],
   [`npx @keyzor/cli call kpp_add --json '{"items":[{"title":"…","surface_on":"YYYY-MM-DD","due_on":"YYYY-MM-DD","estimate_minutes":30}]}'`, "Add to a KPP"],
   [`npx @keyzor/cli call kpp_list --json '{"text":"…"}'`, "Search or browse KPPs"],
+  [`npx @keyzor/cli call kpp_get --json '{"item":"item_…"}'`, "Read one item's full notes"],
   [`npx @keyzor/cli call kpp_update --json '{"item":"item_…","surface_on":"YYYY-MM-DD"}'`, "Edit, start, snooze, or drop an item"],
   [`npx @keyzor/cli call kpp_complete --json '{"item":"item_…"}'`, "Finish an item"],
 ];

@@ -15,7 +15,9 @@ import {
   QuickAdd,
   type EditableItem,
 } from "@/components/kpp-editor";
-import { addDays, daysBetween } from "@/lib/items/rules";
+import { LongNotes } from "@/components/long-notes";
+import NotesMarkdown from "@/components/notes-markdown";
+import { addDays, daysBetween, notesPreview, plainNotes } from "@/lib/items/rules";
 import { getClock, getItems, getKpps, groupByView, withContext, type ItemInContext, type ItemRow } from "@/lib/services/item-service";
 
 const DONE_SHOWN = 50;
@@ -56,6 +58,17 @@ interface ListProps {
   entries: ItemInContext[];
   all: ItemInContext[];
   today: string;
+}
+
+/** Short notes show whole; long ones fold away. Finished items always fold, so research stays findable. */
+function Notes({ item, closed }: { item: ItemRow; closed: boolean }) {
+  if (!item.notes.trim()) return null;
+  const long = notesPreview(item.notes) !== null || item.notes.split("\n").length > 6;
+  if (!long && !closed) return <NotesMarkdown text={item.notes} compact />;
+  // The opening paragraph, which agents are told to make a summary, or everything if it starts with a heading.
+  const opening = item.notes.trim().split(/\n\s*\n/)[0];
+  const plain = plainNotes(/^#/.test(opening) ? item.notes : opening);
+  return <LongNotes title={item.title} preview={closed ? "" : notesPreview(plain, 160) ?? plain} text={item.notes} />;
 }
 
 function ItemRowView({ entry, all, today }: { entry: ItemInContext; all: ItemInContext[]; today: string }) {
@@ -115,7 +128,7 @@ function ItemRowView({ entry, all, today }: { entry: ItemInContext; all: ItemInC
           </a>
         ))}
       </div>
-      {item.notes && !closed && <p className="text-xs text-slate-600 whitespace-pre-wrap break-words">{item.notes}</p>}
+      <Notes item={item} closed={closed} />
         {steps && (
           <details>
             <summary className="cursor-pointer text-xs text-indigo-700 py-1">{steps.length > 0 ? "Show steps" : "Add steps"}</summary>

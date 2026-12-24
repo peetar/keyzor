@@ -563,9 +563,11 @@ export async function updateItem(current: ItemRow, changes: ItemChanges, actor: 
 
   const values: Record<string, unknown> = { ...set };
   if (changes.addNote !== undefined) {
-    const line = `${clock.today}: ${changes.addNote.trim()}`;
+    // Blank lines keep each entry its own Markdown block; a longer one starts below its date.
+    const note = changes.addNote.trim();
+    const line = `${clock.today}:${note.includes("\n") ? "\n\n" : " "}${note}`;
     checkNotes(current.notes + line);
-    values.notes = sql`CASE WHEN ${schema.items.notes} = '' THEN ${line} ELSE ${schema.items.notes} || E'\n' || ${line} END`;
+    values.notes = sql`CASE WHEN ${schema.items.notes} = '' THEN ${line} ELSE ${schema.items.notes} || E'\n\n' || ${line} END`;
     summary.push("note added");
   }
   if (Object.keys(values).length === 0) throw new ItemError("Nothing to change. Pass at least one field.");

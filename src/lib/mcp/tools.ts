@@ -39,7 +39,7 @@ async function requireSoftwareProject(ctx: ToolContext, projectRef: string, scop
   const project = await requireProject(ctx, projectRef, scope);
   if (project.type === "kpp") {
     throw new ToolError(
-      `'${project.slug}' is a KPP (personal project), which holds items, not features. Use kpp_what_now, kpp_list, kpp_add, kpp_update, or kpp_complete.`
+      `'${project.slug}' is a KPP (personal project), which holds items, not features. Use kpp_what_now, kpp_list, kpp_get, kpp_add, kpp_update, or kpp_complete.`
     );
   }
   return project;

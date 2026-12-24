@@ -5,7 +5,7 @@
 import { getCallerAttribution } from "@/lib/api/auth-helper";
 import { authorizeProjectAction, callerHasScope, grantCoversProject } from "@/lib/api/project-access";
 import { itemChangesFrom, KINDS, minutesArg, newItemFrom, oneOf, PRIORITIES } from "@/lib/items/args";
-import { isRealDate, ITEM_VIEWS, type ItemView } from "@/lib/items/rules";
+import { isRealDate, ITEM_VIEWS, notesPreview, type ItemView } from "@/lib/items/rules";
 import { str, ToolError, type Args, type ToolContext, type ToolDef } from "@/lib/mcp/tool-helpers";
 import {
   addItem,
@@ -92,8 +92,13 @@ async function requireItem(ctx: ToolContext, args: Args, scope: Scope): Promise<
 
 // ─── Output ─────────────────────────────────────────────────────────────────
 
-/** Leaves out empty fields: agents read a lot of these. */
-function toView({ item, view, goal, progress }: ItemInContext) {
+/**
+ * Leaves out empty fields and shortens long notes: agents read a lot of these.
+ * Shortened notes get their own key, so an agent can't mistake them for the
+ * whole thing and save them back over it.
+ */
+function toView({ item, view, goal, progress }: ItemInContext, fullNotes = false) {
+  const preview = fullNotes ? null : notesPreview(item.notes);
   return {
     id: item.id,
     title: item.title,
@@ -108,16 +113,19 @@ function toView({ item, view, goal, progress }: ItemInContext) {
     ...(item.surfaceOn ? { surface_on: item.surfaceOn } : {}),
     ...(item.dueOn ? { due_on: item.dueOn } : {}),
     ...(item.repeat ? { repeat: { every: item.repeat.every, unit: item.repeat.unit, from: item.repeat.from } } : {}),
-    ...(item.notes ? { notes: item.notes } : {}),
+    ...(preview ? { notes_preview: preview, notes_length: item.notes.length } : item.notes ? { notes: item.notes } : {}),
     ...(item.links.length > 0 ? { links: item.links } : {}),
     ...(item.lastCompletedAt ? { last_completed_at: item.lastCompletedAt.toISOString(), completed_by: item.completedBy } : {}),
   };
 }
 
-async function viewItem(item: ItemRow, clock: Clock) {
+async function viewItem(item: ItemRow, clock: Clock, fullNotes = false) {
   const all = await getItems(item.projectId);
-  return toView(withContext(all, clock.today).find((c) => c.item.id === item.id)!);
+  return toView(withContext(all, clock.today).find((c) => c.item.id === item.id)!, fullNotes);
 }
+
+const hasPreview = (views: object[]) => views.some((v) => "notes_preview" in v);
+const PREVIEW_HINT = "notes_preview is only the start. Call kpp_get for the full notes before answering from them or replacing them.";
 
 function clockInfo(clock: Clock) {
   return {
@@ -146,7 +154,11 @@ const TIMEZONE_PROP = {
   description: "The user's IANA timezone, e.g. America/New_York, if you know it. Decides what 'today' is.",
 };
 const ITEM_FIELDS = {
-  notes: { type: "string", description: "Markdown details." },
+  notes: {
+    type: "string",
+    description:
+      "Markdown, up to 20,000 characters. Put research here in full: findings, steps, parts, prices. Sources go in links. Replaces what's there, so read it with kpp_get first.",
+  },
   priority: { type: "string", enum: PRIORITIES },
   area: { type: ["string", "null"], description: "Part of life, e.g. home, family, health. Reuse existing areas." },
   estimate_minutes: {
@@ -213,9 +225,11 @@ export const KPP_TOOLS: ToolDef[] = [
         const fits = minutes === undefined ? null : fitsIn(c, minutes);
         return { ...view(c), ...(fits === null ? {} : { fits_time: fits }) };
       };
+      const shown = [...result.needsAttention, ...result.inProgress, ...result.backlogPicks, ...result.comingUp].map(view);
       return {
         kpps: kpps.map((k) => k.ref),
         ...clockInfo(clock),
+        ...(hasPreview(shown) ? { notes_hint: PREVIEW_HINT } : {}),
         needs_attention: result.needsAttention.map((c) => ({
           ...show(c),
           ...(c.item.dueOn && c.item.dueOn < clock.today ? { overdue: true } : {}),
@@ -310,7 +324,7 @@ export const KPP_TOOLS: ToolDef[] = [
     name: "kpp_list",
     title: "Browse KPPs",
     description:
-      "Searches or browses the user's KPPs. Without filters, returns everything still to do. Pass from and to for a calendar view, e.g. next week. Searching by text or goal also finds finished items.",
+      "Searches or browses the user's KPPs. Without filters, returns everything still to do. Pass from and to for a calendar view, e.g. next week. Searching by text or goal also finds finished items. Long notes are shortened: use kpp_get to read them.",
     scope: "features:read",
     readOnly: true,
     inputSchema: {
@@ -343,12 +357,37 @@ export const KPP_TOOLS: ToolDef[] = [
         from: date("from"),
         to: date("to"),
       });
+      const shown = found.slice(0, 200).map(view);
       return {
         kpps: kpps.map((k) => ({ ref: k.ref, purpose: k.purpose })),
         ...clockInfo(clock),
         total: found.length,
-        items: found.slice(0, 200).map(view),
+        ...(hasPreview(shown) ? { notes_hint: PREVIEW_HINT } : {}),
+        items: shown,
         ...(found.length > 200 ? { note: "Only the first 200 are shown. Narrow it with area, text, or dates." } : {}),
+      };
+    },
+  },
+  {
+    name: "kpp_get",
+    title: "Read one KPP item",
+    description: "Returns one item with its full notes and links, such as saved research or how-to steps. For a goal, also lists its steps.",
+    scope: "features:read",
+    readOnly: true,
+    inputSchema: {
+      type: "object",
+      properties: { item: ITEM_PROP, timezone: TIMEZONE_PROP },
+      required: ["item"],
+    },
+    handler: async (args, ctx) => {
+      const item = await requireItem(ctx, args, "features:read");
+      const clock = await clockFor(ctx, args);
+      const all = withContext(await getItems(item.projectId), clock.today);
+      const steps = all.filter((c) => c.item.parentId === item.id);
+      return {
+        item: toView(all.find((c) => c.item.id === item.id)!, true),
+        ...(steps.length > 0 ? { steps: steps.map((c) => ({ id: c.item.id, title: c.item.title, view: c.view })) } : {}),
+        ...clockInfo(clock),
       };
     },
   },
@@ -366,7 +405,7 @@ export const KPP_TOOLS: ToolDef[] = [
         title: { type: "string" },
         kind: { type: "string", enum: KINDS },
         status: { type: "string", enum: ["open", "active", "dropped"] },
-        add_note: { type: "string", description: "Adds a dated line to the notes. Prefer this to replacing notes." },
+        add_note: { type: "string", description: "Adds a dated entry to the end of the notes (Markdown). Prefer this to replacing notes." },
         ...ITEM_FIELDS,
         timezone: TIMEZONE_PROP,
       },

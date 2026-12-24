@@ -14,7 +14,7 @@
  */
 import { buildCliLoginCommand } from "@/lib/mcp/setup";
 
-export const KEYZOR_SKILL_VERSION = 4;
+export const KEYZOR_SKILL_VERSION = 5;
 
 /** Prefix of the retired legacy API keys. */
 export const LEGACY_KEY_PREFIX = "kz_live_";
